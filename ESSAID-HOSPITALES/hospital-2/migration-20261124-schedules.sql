@@ -1,0 +1,3 @@
+-- Migración aditiva de horarios para hospital_nacional_cayetano_heredia.
+USE hospital_nacional_cayetano_heredia;
+CREATE TABLE IF NOT EXISTS doctor_calendar (calendar_id BIGINT AUTO_INCREMENT PRIMARY KEY, medico_sub VARCHAR(120) NOT NULL, prestacion_codigo VARCHAR(60) NOT NULL, dia DATE NOT NULL, desde TIME NOT NULL, hasta TIME NOT NULL, slot_min SMALLINT NOT NULL, habilitado BOOLEAN NOT NULL DEFAULT TRUE, UNIQUE KEY uq_h2_doctor_slot(medico_sub,prestacion_codigo,dia,desde,hasta), CONSTRAINT fk_h2_calendar_service FOREIGN KEY(prestacion_codigo) REFERENCES prestaciones(codigo_serv) ON DELETE RESTRICT);

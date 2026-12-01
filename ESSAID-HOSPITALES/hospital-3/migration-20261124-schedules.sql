@@ -1,0 +1,3 @@
+-- Migración aditiva de horarios para hospital_nacional_dos_de_mayo.
+USE hospital_nacional_dos_de_mayo;
+CREATE TABLE IF NOT EXISTS practitioner_schedules (schedule_id BIGINT AUTO_INCREMENT PRIMARY KEY, practitioner_subject VARCHAR(120) NOT NULL, service_code VARCHAR(60) NOT NULL, schedule_date DATE NOT NULL, start_at TIME NOT NULL, end_at TIME NOT NULL, slot_length SMALLINT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT TRUE, UNIQUE KEY uq_h3_practitioner_slot(practitioner_subject,service_code,schedule_date,start_at,end_at), CONSTRAINT fk_h3_schedule_service FOREIGN KEY(service_code) REFERENCES medical_services(service_code) ON DELETE RESTRICT);

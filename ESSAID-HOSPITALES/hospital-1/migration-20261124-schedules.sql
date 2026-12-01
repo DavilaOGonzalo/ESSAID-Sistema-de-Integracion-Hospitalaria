@@ -1,0 +1,3 @@
+-- Migración aditiva de horarios para hospital_nacional_arzobispo_loayza.
+USE hospital_nacional_arzobispo_loayza;
+CREATE TABLE IF NOT EXISTS medico_horario (id_horario BIGINT AUTO_INCREMENT PRIMARY KEY, doctor_subject VARCHAR(120) NOT NULL, codigo_servicio VARCHAR(60) NOT NULL, fecha DATE NOT NULL, hora_inicio TIME NOT NULL, hora_fin TIME NOT NULL, duracion_minutos SMALLINT NOT NULL, activo BOOLEAN NOT NULL DEFAULT TRUE, UNIQUE KEY uq_h1_doctor_slot(doctor_subject,codigo_servicio,fecha,hora_inicio,hora_fin), CONSTRAINT fk_h1_schedule_service FOREIGN KEY(codigo_servicio) REFERENCES servicio_medico(codigo_servicio) ON DELETE RESTRICT);

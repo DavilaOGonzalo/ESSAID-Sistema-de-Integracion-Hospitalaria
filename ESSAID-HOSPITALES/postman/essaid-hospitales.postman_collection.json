@@ -1,0 +1,14 @@
+{
+  "info": {"name":"ESSAID Hospital APIs","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "variable": [{"key":"baseUrl","value":"http://localhost:8081"},{"key":"token","value":""},{"key":"patientId","value":"1"}],
+  "item": [
+    {"name":"Paciente autenticado: mi ficha","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/pacientes/me"}},
+    {"name":"Consultar paciente autorizado","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/pacientes/{{patientId}}"}},
+    {"name":"Antecedentes","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/pacientes/{{patientId}}/antecedentes"}},
+    {"name":"Atenciones","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/pacientes/{{patientId}}/atenciones"}},
+    {"name":"Detalle de atención","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/atenciones/1"}},
+    {"name":"Registrar atención (médico con grant)","request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"patientId\":1,\"title\":\"Control\",\"details\":\"Seguimiento\",\"date\":\"2025-01-01\"}"},"url":"{{baseUrl}}/api/atenciones"}},
+    {"name":"Administración: listado demográfico","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/admin/pacientes"}},
+    {"name":"Listado clínico explícito (ADMIN + scope)","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{token}}"}],"url":"{{baseUrl}}/api/admin/atenciones"}}
+  ]
+}

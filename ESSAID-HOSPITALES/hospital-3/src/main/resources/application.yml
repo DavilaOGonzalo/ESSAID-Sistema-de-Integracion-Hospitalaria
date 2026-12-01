@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8083}
+spring:
+  application:
+    name: HOSPITAL-3
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/hospital_nacional_dos_de_mayo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/realms/essaid}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8080/realms/essaid/protocol/openid-connect/certs}
+essaid:
+  hospital-code: HOSPITAL-3
+  trusted-client-id: ${TRUSTED_CLIENT_ID:essaid-mobile-backend}
+  audience: ${AUDIENCE:hospital-3-api}
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

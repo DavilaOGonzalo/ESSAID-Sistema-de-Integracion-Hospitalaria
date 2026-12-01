@@ -1,0 +1,8 @@
+Django==5.2.19
+djangorestframework==3.16.1
+mysqlclient==2.3.0
+psycopg[binary]>=3.2,<4
+fhir.resources==8.3.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+PyJWT[crypto]>=2.10,<3
