@@ -23,15 +23,22 @@ if not DEBUG and (
     or SECRET_KEY == "replace-with-a-long-random-secret"
 ):
     raise RuntimeError("Set a unique SECRET_KEY when DEBUG is false.")
+_render_hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+_default_allowed_hosts = (
+    "localhost,127.0.0.1,10.0.2.2,10.68.49.24,testserver"
+    if DEBUG
+    else (_render_hostname or "localhost,127.0.0.1")
+)
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         "ALLOWED_HOSTS",
-        "localhost,127.0.0.1,10.0.2.2,10.68.49.24,testserver" if DEBUG else "localhost,127.0.0.1",
+        _default_allowed_hosts,
     ).split(",")
     if host.strip()
 ]
 if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv(
@@ -56,6 +63,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -134,6 +142,13 @@ TIME_ZONE = "America/Lima"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+    },
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ── Validación de arranque: parámetros críticos de federación ─────────────────────
