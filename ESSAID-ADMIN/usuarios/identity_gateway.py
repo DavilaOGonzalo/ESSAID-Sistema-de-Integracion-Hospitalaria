@@ -23,9 +23,20 @@ from django.views.decorators.cache import never_cache
 
 def identity_call(path, method='GET', payload=None, token=None):
     endpoint = urlsplit(settings.ESSAID_IDENTITY_API_URL)
-    if endpoint.scheme != 'https' and not (endpoint.scheme == 'http' and endpoint.hostname in ('127.0.0.1', 'localhost')):
-        return 503, {'error': 'La API de cuentas requiere HTTPS fuera del equipo local.'}
+    # Production services talk over the private Docker network; the `mobile`
+    # service is not exposed publicly, so HTTPS is not needed on that hop.
+    internal_http = endpoint.scheme == 'http' and (
+        endpoint.hostname in ('127.0.0.1', 'localhost')
+        or (endpoint.hostname == 'mobile' and endpoint.port == 8001)
+    )
+    if endpoint.scheme != 'https' and not internal_http:
+        return 503, {'error': 'La API de cuentas requiere HTTPS, salvo conexiones internas de desarrollo o Docker.'}
     headers = {'Accept': 'application/json', 'Content-Type': 'application/json'}
+    if endpoint.scheme == 'http' and endpoint.hostname == 'mobile' and endpoint.port == 8001:
+        # Django trusts this header from its reverse proxy; mark the private
+        # Docker hop as HTTPS so SECURE_SSL_REDIRECT does not bounce it to the
+        # public hostname (which is not reachable through the Docker bridge).
+        headers['X-Forwarded-Proto'] = 'https'
     if token:
         headers['Authorization'] = 'Bearer ' + token
     body = json.dumps(payload).encode() if payload is not None else None
@@ -159,6 +170,31 @@ def accounts(request, cuenta_id=None):
                     item.update(hospitalOrigen=origin.source_hospital, identificadorHospitalario=origin.source_id,
                                 medicoHospitalario=origin.name,
                                 aprobacion='Aprobada' if item['estado']=='Activa' else 'Desactivada' if origin.account_id in credentials else 'Pendiente')
+    return JsonResponse(data, status=code)
+
+
+@require_http_methods(['GET', 'POST'])
+@never_cache
+def patient_hospital_links(request, link_id=None):
+    """Proxy identity-verified patient link operations for global administrators only."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Inicia sesión.'}, status=401)
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Acceso administrativo global requerido.'}, status=403)
+    if request.method == 'GET' and link_id is not None:
+        return JsonResponse({'error': 'Ruta inexistente.'}, status=404)
+    if request.method == 'POST' and link_id is None:
+        return JsonResponse({'error': 'Indica la solicitud que se va a verificar.'}, status=400)
+    payload = None
+    if request.method == 'POST':
+        try:
+            payload = json.loads(request.body)
+        except (ValueError, UnicodeError):
+            return JsonResponse({'error': 'JSON inválido.'}, status=400)
+        if not isinstance(payload, dict) or set(payload) != {'verification_reference'}:
+            return JsonResponse({'error': 'Indica una referencia de verificación.'}, status=400)
+    path = 'patient-links/' if link_id is None else f'patient-links/{link_id}/approve/'
+    code, data = identity_call(path, request.method, payload, request.session['identity_admin_token'])
     return JsonResponse(data, status=code)
 
 

@@ -1,0 +1,42 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+    log {
+        output stdout
+        format filter {
+            request>headers>Authorization delete
+            request>headers>Cookie delete
+            request>headers>Proxy-Authorization delete
+            request>remote_ip delete
+            request>client_ip delete
+        }
+    }
+    encode zstd gzip
+
+    handle_path /admin/* {
+        reverse_proxy admin:8004
+    }
+    handle_path /mobile/* {
+        reverse_proxy mobile:8001
+    }
+    handle_path /central/* {
+        reverse_proxy central:8000
+    }
+    handle_path /hospital-1/* {
+        reverse_proxy hospital1:8081
+    }
+    handle_path /hospital-2/* {
+        reverse_proxy hospital2:8082
+    }
+    handle_path /hospital-3/* {
+        reverse_proxy hospital3:8083
+    }
+    respond "ESSAID API gateway" 200
+}
+
+{$AUTH_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy keycloak:8080
+}

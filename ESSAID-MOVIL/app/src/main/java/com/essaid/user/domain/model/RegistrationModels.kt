@@ -4,6 +4,8 @@ import com.google.gson.annotations.SerializedName
 
 data class RegistrationForm(
     val initialInfo: Map<String, String> = emptyMap(),
+    val hospital: String = "",
+    val hospitalConsent: Boolean = false,
     val nombre: String = "",
     val apellido: String = "",
     val email: String = "",
@@ -27,6 +29,8 @@ data class RegistrationForm(
         medicamentosDeclarados = initialInfo["medicamentos_declarados"].toItems(),
         contactoEmergencia = initialInfo["contacto_emergencia"].orEmpty().trim(),
         telefonoEmergencia = initialInfo["telefono_emergencia"].orEmpty().trim(),
+        hospital = hospital,
+        hospitalConsent = hospitalConsent,
         nombre = nombre.trim(),
         apellido = apellido.trim(),
         email = email.trim(),
@@ -46,6 +50,8 @@ private fun String?.toItems(): List<String> = orEmpty().split(';').map(String::t
 
 /** Request field names mirror the public USER registration contract. */
 data class UserRegistrationRequest(
+    @SerializedName("hospital") val hospital: String,
+    @SerializedName("hospital_consent") val hospitalConsent: Boolean,
     @SerializedName("sexo") val sexo: String = "",
     @SerializedName("direccion") val direccion: String = "",
     @SerializedName("grupo_sanguineo") val grupoSanguineo: String = "",
@@ -85,6 +91,8 @@ data class RegisteredUser(
 )
 
 enum class RegistrationField(val wireName: String) {
+    Hospital("hospital"),
+    HospitalConsent("hospital_consent"),
     Nombre("nombre"),
     Apellido("apellido"),
     Email("email"),

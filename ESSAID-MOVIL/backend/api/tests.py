@@ -423,6 +423,63 @@ class KeycloakIdentityTokenTests(APITestCase):
         self.assertNotIn("access_token", response.data)
         self.assertNotIn("refresh_token", response.data)
 
+
+class PatientRegistrationHospitalRequestTests(APITestCase):
+    def registration_payload(self, hospital="HOSPITAL-2", hospital_consent=True):
+        return {
+            "nombre": "QA",
+            "apellido": "Paciente",
+            "email": "qa.patient.2026@gmail.com",
+            "password1": "QaStrongPassword!2026",
+            "password2": "QaStrongPassword!2026",
+            "tipo_documento": "DNI",
+            "numero_documento": "74125896",
+            "caracter_verificador": "K",
+            "fecha_nacimiento": "1995-04-18",
+            "celular": "999888777",
+            "terminos_aceptados": True,
+            "tratamiento_datos_autorizado": True,
+            "hospital": hospital,
+            "hospital_consent": hospital_consent,
+        }
+
+    def test_registration_creates_selected_hospital_link_as_pending(self):
+        response = self.client.post("/api/auth/register/", self.registration_payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["hospitalLink"], {"hospital": "HOSPITAL-2", "status": "REQUESTED"})
+        link = PatientHospitalLink.objects.get(patient__usuario__correo="qa.patient.2026@gmail.com")
+        self.assertEqual(link.hospital, "HOSPITAL-2")
+        self.assertEqual(link.status, "REQUESTED")
+        self.assertIsNotNone(link.consent_at)
+
+    def test_registration_requires_consent_and_valid_hospital(self):
+        response = self.client.post("/api/auth/register/", self.registration_payload(hospital_consent=False), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(get_user_model().objects.filter(email="qa.patient.2026@gmail.com").exists())
+
+        invalid = self.registration_payload(hospital="OTHER-HOSPITAL")
+        invalid["email"] = "qa.other.2026@gmail.com"
+        invalid["numero_documento"] = "74125897"
+        response = self.client.post("/api/auth/register/", invalid, format="json")
+        self.assertEqual(response.status_code, 400)
+
+
+class KeycloakIdentityTokenFailureTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="federated-failure@example.test",
+            email="federated-failure@example.test",
+            password="local-test-password",
+        )
+        Usuario.objects.create(
+            nombre="Usuario Federado", apellido="Prueba", correo=self.user.email,
+            telefono="000000000", cuenta=self.user, rol="paciente", permisos=[],
+        )
+        self.client.force_authenticate(
+            user=self.user,
+            token={"sub": "keycloak-failure-subject", "roles": ["PACIENTE"]},
+        )
+
     @patch("api.views.RefreshToken.for_user")
     def test_empty_generated_token_is_an_explicit_server_error(self, for_user):
         for_user.return_value = MagicMock(

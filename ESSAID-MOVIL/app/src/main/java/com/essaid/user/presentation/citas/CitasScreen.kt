@@ -20,6 +20,7 @@ import com.essaid.user.di.AppContainer
 import com.essaid.user.presentation.hospital.HospitalServicesUiState
 import com.essaid.user.presentation.hospital.HospitalServicesViewModel
 import java.time.LocalDate
+import java.time.LocalTime
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ fun CitasScreen(
     val servicesViewModel = remember { HospitalServicesViewModel(AppContainer.hospitalServicesRepository) }
     val servicesState by servicesViewModel.uiState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Mis Citas, 1: Reservar Cita
+    var showHistory by remember { mutableStateOf(false) }
     var selectedHospital by remember { mutableStateOf(hospitalId) }
     var selectedServiceCode by remember { mutableStateOf("") }
     var hospitalMenuExpanded by remember { mutableStateOf(false) }
@@ -133,15 +135,24 @@ fun CitasScreen(
                     }
                     is MisCitasOutcome.Success -> {
                         misCitas.warning?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(misCitas.citas) { cita ->
-                                CitaCard(
-                                    cita = cita,
-                                    onClick = { selectedCitaTarget = cita }
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected=!showHistory,onClick={showHistory=false},label={Text("Próximas")})
+                            FilterChip(selected=showHistory,onClick={showHistory=true},label={Text("Historial")})
+                        }
+                        val citasVisibles = misCitas.citas.filter { esCitaHistorica(it) == showHistory }
+                        if (citasVisibles.isEmpty()) {
+                            Text(if(showHistory) "No tienes citas pasadas todavía." else "No tienes citas próximas.")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(citasVisibles, key={it.id}) { cita ->
+                                    CitaCard(
+                                        cita = cita,
+                                        onClick = { selectedCitaTarget = cita }
+                                    )
+                                }
                             }
                         }
                     }
@@ -197,6 +208,18 @@ fun CitasScreen(
             )
         }
     }
+}
+
+private fun esCitaHistorica(cita: CitaMedica): Boolean {
+    val terminalStatuses = setOf("CANCELADA", "COMPLETADA", "NO_ASISTIO", "EXPIRADA")
+    if (cita.estado.uppercase(Locale.ROOT) in terminalStatuses) return true
+    return runCatching {
+        val date = LocalDate.parse(cita.fecha)
+        val today = LocalDate.now()
+        date.isBefore(today) || (date.isEqual(today) && runCatching {
+            LocalTime.parse(cita.hora).isBefore(LocalTime.now())
+        }.getOrDefault(false))
+    }.getOrDefault(false)
 }
 
 @Composable

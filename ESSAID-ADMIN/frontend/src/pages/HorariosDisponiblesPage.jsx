@@ -41,7 +41,7 @@ export default function HorariosDisponiblesPage() {
   return (
     <main className="public-schedule-page">
       <header className="public-schedule-header">
-        <a className="admin-brand" href="/admin/login"><span className="admin-brand-mark">+</span><span>ESSAID</span></a>
+        <a className="admin-brand" href="/admin/login"><img className="admin-brand-logo" src="/favicon.svg" alt="" /><span>ESSAID</span></a>
         <span>Disponibilidad para pacientes</span>
       </header>
       <section className="public-schedule-content">

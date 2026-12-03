@@ -8,12 +8,13 @@ export default function AdminLayout({ administrador, ruta, navegar, onLogout, ch
   const citas = ruta.startsWith('/admin/citas');
   const horarios = ruta.startsWith('/admin/horarios');
   const profesionales = ruta.startsWith('/admin/profesionales');
-  const titulo = profesionales ? 'Personal médico' : horarios ? 'Horarios médicos' : citas ? 'Citas médicas' : especialidades ? 'Especialidades' : hospitales ? 'Hospitales' : editar ? 'Editar cuenta' : crear ? 'Crear cuenta' : 'Cuentas';
+  const vinculos = ruta.startsWith('/admin/vinculos-pacientes');
+  const titulo = vinculos ? 'Vínculos de pacientes' : profesionales ? 'Personal médico' : horarios ? 'Horarios médicos' : citas ? 'Citas médicas' : especialidades ? 'Especialidades' : hospitales ? 'Hospitales' : editar ? 'Editar cuenta' : crear ? 'Crear cuenta' : 'Cuentas';
 
   return (
     <div className="admin-shell">
       <aside className="admin-sidebar">
-        <div className="admin-brand"><span className="admin-brand-mark">+</span><span>ESSAID</span></div>
+        <div className="admin-brand"><img className="admin-brand-logo" src="/favicon.svg" alt="" /><span>ESSAID</span></div>
         <p className="nav-caption">ADMINISTRACION</p>
         <button className={`nav-item ${ruta.startsWith('/admin/cuentas') ? 'active' : ''}`} onClick={() => navegar('/admin/cuentas')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M3 20v-1.5a6 6 0 0 1 12 0V20M16 5.2a3.5 3.5 0 0 1 0 6.7M18 14a5 5 0 0 1 3 4.5V20" /></svg>
@@ -38,6 +39,10 @@ export default function AdminLayout({ administrador, ruta, navegar, onLogout, ch
         <button className={`nav-item ${citas ? 'active' : ''}`} onClick={() => navegar('/admin/citas')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18m-13 4h3m-3 3h7" /></svg>
           Citas
+        </button>
+        <button className={`nav-item ${vinculos ? 'active' : ''}`} onClick={() => navegar('/admin/vinculos-pacientes')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 21v-1.8a6.5 6.5 0 0 1 13 0V21M16 12l2 2 4-4" /></svg>
+          Vínculos pacientes
         </button>
         <div className="sidebar-bottom"><div className="admin-avatar">AD</div><div><strong>Superusuario</strong><small>{administrador}</small></div><button className="logout-button" onClick={onLogout} aria-label="Cerrar sesion" title="Cerrar sesion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></svg></button></div>
       </aside>

@@ -8,6 +8,7 @@ import CitasOperativasPage from './pages/CitasOperativasPage.jsx';
 import HorariosDisponiblesPage from './pages/HorariosDisponiblesPage.jsx';
 import HospitalCatalogPage from './pages/HospitalCatalogPage.jsx';
 import ProfesionalesPage from './pages/ProfesionalesPage.jsx';
+import VinculosPacientesPage from './pages/VinculosPacientesPage.jsx';
 import { useRuta } from './useRuta.js';
 
 const RUTA_CUENTAS = '/api/admin/cuentas/';
@@ -15,6 +16,7 @@ const RUTA_HOSPITALES = '/api/admin/hospitales/';
 const RUTA_SERVICIOS = '/api/admin/servicios/';
 const RUTA_ASIGNACIONES = RUTA_SERVICIOS + 'asignaciones/';
 const RUTA_CITAS = '/api/central/operations/appointments/';
+const RUTA_VINCULOS = '/api/admin/vinculos-pacientes/';
 
 export default function App() {
   const [ruta, navegar] = useRuta();
@@ -25,6 +27,10 @@ export default function App() {
   const [asignaciones, setAsignaciones] = useState([]);
   const [citas, setCitas] = useState([]);
   const [totalCitas, setTotalCitas] = useState(0);
+  const [solicitudesVinculo, setSolicitudesVinculo] = useState([]);
+  const [cargandoVinculos, setCargandoVinculos] = useState(false);
+  const [errorVinculos, setErrorVinculos] = useState('');
+  const [mensajeVinculos, setMensajeVinculos] = useState('');
   const [estadoHospitalesCitas, setEstadoHospitalesCitas] = useState([]);
   const [cargandoCitas, setCargandoCitas] = useState(false);
   const [errorCitas, setErrorCitas] = useState('');
@@ -65,6 +71,42 @@ export default function App() {
   async function cargarAsignaciones() {
     const resultado = await api(RUTA_ASIGNACIONES);
     setAsignaciones(resultado.asignaciones);
+  }
+
+  async function cargarVinculos() {
+    setCargandoVinculos(true);
+    setErrorVinculos('');
+    try {
+      const resultado = await api(RUTA_VINCULOS);
+      setSolicitudesVinculo(Array.isArray(resultado.requests) ? resultado.requests : []);
+    } catch (error) {
+      setSolicitudesVinculo([]);
+      setErrorVinculos(error.message);
+      if (error.status === 401) setAdministrador('');
+    } finally {
+      setCargandoVinculos(false);
+    }
+  }
+
+  async function aprobarVinculo(id, verificationReference) {
+    setProcesando(true);
+    setErrorVinculos('');
+    setMensajeVinculos('');
+    try {
+      const resultado = await api(`${RUTA_VINCULOS}${id}/aprobar/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verification_reference: verificationReference }),
+      });
+      setMensajeVinculos(`Vínculo verificado para ${resultado.hospital}. El hospital ya reconoce la cuenta del paciente.`);
+      await cargarVinculos();
+      return true;
+    } catch (error) {
+      setErrorVinculos(error.message);
+      return false;
+    } finally {
+      setProcesando(false);
+    }
   }
 
   async function buscarCitas(filtros = {}) {
@@ -131,8 +173,13 @@ export default function App() {
     const esHorarios = paginaActual.startsWith('/admin/horarios');
     const esProfesionales = paginaActual.startsWith('/admin/profesionales');
     const esCitas = paginaActual.startsWith('/admin/citas');
+    const esVinculos = paginaActual.startsWith('/admin/vinculos-pacientes');
     if (esCitas) {
       buscarCitas();
+      return;
+    }
+    if (esVinculos) {
+      cargarVinculos();
       return;
     }
     if (!esHospitales && !esEspecialidades && !esHorarios && !esProfesionales) return;
@@ -205,6 +252,7 @@ export default function App() {
       setServicios([]);
       setAsignaciones([]);
       setCitas([]);
+      setSolicitudesVinculo([]);
       setTotalCitas(0);
       setTotalCuentas(0);
       navegar('/admin/login', true);
@@ -413,6 +461,7 @@ export default function App() {
   else if (pagina === '/admin/citas') contenido = <CitasOperativasPage citas={citas} totalCitas={totalCitas} hospitales={estadoHospitalesCitas} cargando={cargandoCitas} error={errorCitas} mensaje={mensajeCitas} onBuscar={buscarCitas} />;
   else if (pagina === '/admin/horarios') contenido = <HospitalCatalogPage key="hospital-schedules" initialResource="horarios" hospitales={hospitales} />;
   else if (pagina === '/admin/profesionales') contenido = <ProfesionalesPage hospitales={hospitales} cuentas={cuentas} />;
+  else if (pagina === '/admin/vinculos-pacientes') contenido = <VinculosPacientesPage solicitudes={solicitudesVinculo} cargando={cargandoVinculos} error={errorVinculos} mensaje={mensajeVinculos} procesando={procesando} onActualizar={cargarVinculos} onAprobar={aprobarVinculo} />;
   else if (pagina.startsWith('/admin/cuentas')) contenido = <CuentasPage {...propsPagina} />;
   if (!contenido) contenido = <section className="admin-content"><h1>Pagina no encontrada</h1><button className="secondary-button" onClick={() => navegar('/admin/cuentas')}>Volver a las cuentas</button></section>;
 

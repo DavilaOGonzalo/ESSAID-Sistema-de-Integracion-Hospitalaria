@@ -23,7 +23,7 @@ from .serializers import (
     PatientSearchSerializer,
 )
 from usuarios.models import Medico, Paciente
-from .hospital_integration import (IntegrationError, cancel_patient_appointment, fetch_hospital_availability, fetch_hospital_directory, fetch_hospital_services, fetch_patient_records, reserve_patient_appointment, simulate_hospital_payment)
+from .hospital_integration import (IntegrationError, cancel_patient_appointment, fetch_hospital_availability, fetch_hospital_directory, fetch_hospital_services, fetch_patient_records, rebind_verified_links_to_active_subject, reserve_patient_appointment, simulate_hospital_payment)
 from .keycloak_authentication import KeycloakUserAuthentication
 from .federation_bridge import IntegratedUserAuthentication, federated_token
 from usuarios.models import Usuario, MedicalAccessGrant
@@ -86,6 +86,10 @@ class PatientHospitalRecordsView(APIView):
             from rest_framework.exceptions import PermissionDenied
 
             raise PermissionDenied("Solo la identidad de paciente puede consultar su expediente propio.")
+        # A patient may have a verified link created under an older, already
+        # trusted ESSAID issuer. Rebind only links owned by this account and
+        # backed by one of its historical identity bindings.
+        rebind_verified_links_to_active_subject(request.user, claims.get("sub"))
         header = request.headers.get("Authorization", "")
         token = header[7:].strip() if header.lower().startswith("bearer ") else ""
         if not token:
@@ -130,6 +134,10 @@ class PatientHospitalServicesView(APIView):
         try:
             return Response(fetch_hospital_services(token, request.auth, hospital_code.upper()))
         except IntegrationError as error:
+            logger.warning(
+                "Hospital service catalog unavailable: hospital=%s code=%s upstream_status=%s",
+                hospital_code.upper(), error.code, error.http_status,
+            )
             if error.http_status == 403:
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("Se requiere un perfil paciente o médico.") from error
@@ -137,6 +145,12 @@ class PatientHospitalServicesView(APIView):
                 from rest_framework.exceptions import NotFound
                 raise NotFound("Hospital no reconocido.") from error
             return Response({"errorCode": error.code}, status=503)
+        except Exception:
+            logger.exception(
+                "Unexpected failure loading hospital service catalog: hospital=%s",
+                hospital_code.upper(),
+            )
+            raise
 
 
 class PatientHospitalAppointmentReservationView(APIView):
@@ -255,7 +269,7 @@ class PatientSearchView(generics.ListAPIView):
         return Paciente.objects.select_related("usuario").annotate(
             acceso_clinico_autorizado=Exists(grants),
         ).filter(
-            match, usuario__rol="paciente",
+            match, usuario__rol="paciente", acceso_clinico_autorizado=True,
         ).order_by("usuario__apellido", "usuario__nombre", "pk")
 
     def list(self, request, *args, **kwargs):

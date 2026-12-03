@@ -5,7 +5,7 @@ import jakarta.persistence.*; import java.time.LocalDate; import java.time.Local
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) @Column(name="paciente_id") Long id;
  Long getId(){return id;}
  String getSubjectId(){return subjectId;}
- @Column(name="Nombre",nullable=false) String firstName; @Column(name="Apellido",nullable=false) String lastName;
+ @Column(name="nombre",nullable=false) String firstName; @Column(name="apellido",nullable=false) String lastName;
  @Column(name="documento",nullable=false,unique=true) String dni; @Column(name="nacimiento") LocalDate birthDate;
  @Column(name="direccion") String extra; @Column(name="subject_id",nullable=false,unique=true) String subjectId;
 }
@@ -66,7 +66,7 @@ import jakarta.persistence.*; import java.time.LocalDate; import java.time.Local
  @Column(name="tipo_alcance",nullable=false,length=40) String scope;
  @Column(name="hospitales_destino",length=500) String permittedHospitals;
  @Column(name="hospital_emisor",nullable=false,length=32) String sourceHospital;
- @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.CHAR) @Column(name="operation_uuid",nullable=false,unique=true,length=36) String operationRef;
+ @Column(name="operation_uuid",nullable=false,unique=true,length=36) String operationRef;
  @Column(name="actualizado",nullable=false) java.time.Instant updatedAt;
  @Version @Column(name="row_version",nullable=false) Long version;
 }
@@ -91,7 +91,7 @@ import jakarta.persistence.*; import java.time.LocalDate; import java.time.Local
  @Column(name="payment_reference",nullable=false,unique=true,length=100) String operationRef;
  @Column(name="payment_method",nullable=false,length=24) String paymentMode;
  @Column(name="charged_amount",nullable=false,precision=10,scale=2) BigDecimal amount;
- @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.CHAR) @Column(name="currency_code",nullable=false,length=3) String currency;
+ @Column(name="currency_code",nullable=false,length=3) String currency;
  @Column(name="payment_state",nullable=false,length=32) String status;
  @Column(name="created_on",nullable=false) Instant createdAt;
 }

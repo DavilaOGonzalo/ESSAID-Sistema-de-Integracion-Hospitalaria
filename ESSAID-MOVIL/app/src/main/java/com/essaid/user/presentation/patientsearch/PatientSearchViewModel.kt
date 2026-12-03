@@ -65,7 +65,10 @@ class PatientSearchViewModel(
     }
 
     fun selectPatient(patient: PatientSearchResult) {
-        _uiState.value = _uiState.value.copy(selectedPatient = patient)
+        val selected = _uiState.value.selectedPatient
+        _uiState.value = _uiState.value.copy(
+            selectedPatient = if (selected?.id == patient.id) null else patient,
+        )
     }
 
     fun returnToResults() {

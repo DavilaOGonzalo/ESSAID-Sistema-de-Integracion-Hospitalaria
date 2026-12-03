@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from django.contrib.auth import get_user_model
-from usuarios.models import Usuario, Paciente, PatientHospitalLink
+from usuarios.models import Usuario, Paciente, PatientHospitalLink, FederatedIdentityBinding
 
 from .hospital_integration import (
     normalize_history,
@@ -24,6 +24,7 @@ from .hospital_integration import (
     reserve_patient_appointment,
     fetch_hospital_directory,
     fetch_hospital_services,
+    rebind_verified_links_to_active_subject,
 )
 
 
@@ -119,6 +120,22 @@ class HospitalRecordsEndpointAuthTests(SimpleTestCase):
         )
         self.assertEqual(response.status_code, 401)
 
+    @override_settings(ESSAID_CENTRAL_API_URL="http://central:8000")
+    @patch("api.hospital_integration.build_opener")
+    def test_internal_central_call_marks_original_https_scheme(self, build_opener):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): pass
+            def read(self, _limit): return b"{}"
+
+        build_opener.return_value.open.return_value = Response()
+        from .hospital_integration import _json_request
+
+        _json_request("http://central:8000/api/central/audit/me/", "service-token", timeout=1)
+
+        request = build_opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_header("X-forwarded-proto"), "https")
+
 
 class PatientAccountProfileApiTests(TestCase):
     def setUp(self):
@@ -184,6 +201,38 @@ class PartialAvailabilityTests(TestCase):
             result = fetch_patient_records("subject-token", {"sub": "user-ana"})
         self.assertEqual(result["status"], "PARTIAL")
         self.assertEqual([item["status"] for item in result["hospitals"]], ["AVAILABLE", "UNAVAILABLE", "STALE_AVAILABLE"])
+
+
+class LinkSubjectRebindingTests(TestCase):
+    def test_only_owned_consented_verified_links_follow_trusted_identity_rotation(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user('identity-rotation@example.test', password='Strong-password-2026!')
+        other = user_model.objects.create_user('other-identity@example.test', password='Strong-password-2026!')
+        profile = Usuario.objects.create(cuenta=user, nombre='Paciente', apellido='Prueba', rol='paciente')
+        other_profile = Usuario.objects.create(cuenta=other, nombre='Otra', apellido='Prueba', rol='paciente')
+        patient = Paciente.objects.create(usuario=profile)
+        other_patient = Paciente.objects.create(usuario=other_profile)
+        FederatedIdentityBinding.objects.create(account=user, issuer='https://old.example.test/realms/essaid',
+            subject='old-subject', verification_reference='qa-old', verified_by=user)
+        FederatedIdentityBinding.objects.create(account=user, issuer='https://new.example.test/realms/essaid',
+            subject='active-subject', verification_reference='qa-new', verified_by=user)
+        valid = PatientHospitalLink.objects.create(patient=patient, hospital='HOSPITAL-1',
+            status='VERIFIED', federated_subject='old-subject', consent_at=timezone.now())
+        pending = PatientHospitalLink.objects.create(patient=patient, hospital='HOSPITAL-2',
+            status='REQUESTED', federated_subject='old-subject', consent_at=timezone.now())
+        revoked = PatientHospitalLink.objects.create(patient=patient, hospital='HOSPITAL-3',
+            status='VERIFIED', federated_subject='old-subject', consent_at=timezone.now(), revoked_at=timezone.now())
+        other_account = PatientHospitalLink.objects.create(patient=other_patient, hospital='HOSPITAL-1',
+            status='VERIFIED', federated_subject='old-subject', consent_at=timezone.now())
+
+        changed = rebind_verified_links_to_active_subject(user, 'active-subject')
+
+        self.assertEqual(changed, 1)
+        valid.refresh_from_db(); pending.refresh_from_db(); revoked.refresh_from_db(); other_account.refresh_from_db()
+        self.assertEqual(valid.federated_subject, 'active-subject')
+        self.assertEqual(pending.federated_subject, 'old-subject')
+        self.assertEqual(revoked.federated_subject, 'old-subject')
+        self.assertEqual(other_account.federated_subject, 'old-subject')
 
 
 class HospitalCatalogDelegationTests(SimpleTestCase):

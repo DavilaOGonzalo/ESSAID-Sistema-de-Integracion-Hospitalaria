@@ -72,6 +72,8 @@ class RegistrationValidatorTest {
     }
 
     private fun validForm() = RegistrationForm(
+        hospital = "HOSPITAL-1",
+        hospitalConsent = true,
         nombre = "Persona",
         apellido = "Prueba",
         email = "persona@tecsup.edu.pe",

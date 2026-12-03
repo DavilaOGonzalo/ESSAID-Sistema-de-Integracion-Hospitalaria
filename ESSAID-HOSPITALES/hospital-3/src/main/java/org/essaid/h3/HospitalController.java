@@ -10,6 +10,7 @@ import java.net.URI; import java.util.*; import jakarta.validation.Valid; import
  @GetMapping("/servicios/{code}/disponibilidad") Object availability(@PathVariable String code,@RequestParam String desde,@RequestParam String hasta){return service.availability(code,desde,hasta);}
  @GetMapping("/admin/horarios") Object schedules(Authentication a){return service.schedules(a);}
  @PostMapping("/admin/horarios") ResponseEntity<?> createSchedule(@Valid @RequestBody ScheduleRequest r,Authentication a){return ResponseEntity.status(HttpStatus.CREATED).body(service.createSchedule(r,a));}
+ @PostMapping("/admin/horarios/generar-30-dias") ResponseEntity<?> generateSchedules(@Valid @RequestBody ScheduleGenerationRequest r,Authentication a){return ResponseEntity.status(HttpStatus.CREATED).body(service.generateSchedules30Days(r,a));}
  @PutMapping("/admin/horarios/{id}") Object updateSchedule(@PathVariable Long id,@Valid @RequestBody ScheduleRequest r,Authentication a){return service.updateSchedule(id,r,a);}
  @GetMapping("/pacientes/{id}/autorizaciones") Object patientAuthorizations(@PathVariable Long id,Authentication a){return service.patientAuthorizations(id,a);}
  @PostMapping("/autorizaciones") ResponseEntity<?> createAuthorization(@Valid @RequestBody AuthorizationRequest r,Authentication a){return ResponseEntity.status(HttpStatus.CREATED).body(service.createAuthorization(r,a));}

@@ -66,7 +66,7 @@ import jakarta.persistence.*; import java.time.LocalDate; import java.time.Local
  @Column(name="scope_type",nullable=false,length=40) String scope;
  @Column(name="recipient_hospitals",length=500) String permittedHospitals;
  @Column(name="origin_hospital",nullable=false,length=32) String sourceHospital;
- @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.CHAR) @Column(name="operation_ref",nullable=false,unique=true,length=36) String operationRef;
+ @Column(name="operation_ref",nullable=false,unique=true,length=36) String operationRef;
  @Column(name="changed_at",nullable=false) java.time.Instant updatedAt;
  @Version @Column(name="record_version",nullable=false) Long version;
 }
@@ -91,7 +91,7 @@ import jakarta.persistence.*; import java.time.LocalDate; import java.time.Local
  @Column(name="transaction_ref",nullable=false,unique=true,length=100) String operationRef;
  @Column(name="payment_channel",nullable=false,length=24) String paymentMode;
  @Column(name="amount_snapshot",nullable=false,precision=10,scale=2) BigDecimal amount;
- @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.CHAR) @Column(name="currency",nullable=false,length=3) String currency;
+ @Column(name="currency",nullable=false,length=3) String currency;
  @Column(name="transaction_state",nullable=false,length=32) String status;
  @Column(name="created_at",nullable=false) Instant createdAt;
 }

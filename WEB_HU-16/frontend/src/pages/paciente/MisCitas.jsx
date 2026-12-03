@@ -14,6 +14,8 @@ export default function MisCitas() {
 
   const cargar = useCallback(() => {
     setCitas(null)
+    setError('')
+    setAviso('')
     api.get(`/api/citas?vigentes=${vigentes}`).then((lista) => { setCitas(lista); setAviso(lista.warning || '') }).catch((e) => setError(e.message))
   }, [vigentes])
 
@@ -47,7 +49,7 @@ export default function MisCitas() {
       <Alerta>{aviso}</Alerta>
       <Alerta>{error}</Alerta>
 
-      {!citas ? <Cargando /> : citas.length === 0 ? (
+      {!citas && !error ? <Cargando /> : error ? null : citas.length === 0 ? (
         <Vacio>{vigentes ? 'No tienes citas programadas.' : 'Aún no tienes citas.'}</Vacio>
       ) : (
         <div className="tarjeta tabla-scroll">

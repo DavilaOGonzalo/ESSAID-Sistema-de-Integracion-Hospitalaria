@@ -27,7 +27,7 @@ from .doctor_integration import HospitalDoctorProxy
 from .doctor_records import DoctorPatientHospitalRecordsView
 from .clinical_access import ClinicalAccessCheck
 from .admin_hospital_catalog import AdminHospitalCatalog
-from .linking import OwnHospitalLinks, ConfirmOwnHospitalLink, RevokeOwnHospitalLink, BindFederatedIdentity, GrantMedicalAccess
+from .linking import OwnHospitalLinks, ConfirmOwnHospitalLink, RevokeOwnHospitalLink, BindFederatedIdentity, GrantMedicalAccess, AdminPatientHospitalLinks
 from .admin_identity import AdminIdentityLogin, AdminIdentityMe, AdminAccounts, AdminProvisionDoctorIdentity
 from .activity import OwnActivityView
 
@@ -49,6 +49,8 @@ urlpatterns = [
     path('identity/admin/federated-bindings/', BindFederatedIdentity.as_view()),
     path('identity/admin/medical-provision/', AdminProvisionDoctorIdentity.as_view()),
     path('identity/admin/medical-grants/', GrantMedicalAccess.as_view()),
+    path('identity/admin/patient-links/', AdminPatientHospitalLinks.as_view()),
+    path('identity/admin/patient-links/<int:link_id>/approve/', AdminPatientHospitalLinks.as_view()),
     path('patient/profile/', OwnPatientProfile.as_view()),
     path('doctor/profile/', OwnDoctorProfile.as_view()),
     path('identity/admin/login/', AdminIdentityLogin.as_view()),

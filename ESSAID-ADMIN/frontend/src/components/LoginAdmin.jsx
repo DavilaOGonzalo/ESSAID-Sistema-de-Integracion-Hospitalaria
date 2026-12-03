@@ -12,7 +12,7 @@ export default function LoginAdmin({ onLogin, error, procesando }) {
   return (
     <main className="admin-login-page">
       <section className="admin-login-card">
-        <div className="admin-brand"><span className="admin-brand-mark">+</span><span>ESSAID</span></div>
+        <div className="admin-brand"><img className="admin-brand-logo" src="/favicon.svg" alt="" /><span>ESSAID</span></div>
         <p className="eyebrow">ACCESO ADMINISTRATIVO</p>
         <h1>Bienvenido</h1>
         <p className="login-copy">Inicia sesion para administrar las cuentas del sistema.</p>

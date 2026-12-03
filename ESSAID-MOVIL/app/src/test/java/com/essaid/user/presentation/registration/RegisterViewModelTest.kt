@@ -105,6 +105,8 @@ class RegisterViewModelTest {
     }
 
     private fun fillValidForm(viewModel: RegisterViewModel) {
+        viewModel.onHospitalChanged("HOSPITAL-1")
+        viewModel.onHospitalConsentChanged(true)
         viewModel.onNameChanged("Persona")
         viewModel.onSurnameChanged("Prueba")
         viewModel.onEmailChanged("persona@tecsup.edu.pe")

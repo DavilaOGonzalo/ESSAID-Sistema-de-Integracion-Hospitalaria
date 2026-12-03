@@ -47,6 +47,8 @@ class UserRegistrationRepositoryTest {
     }
 
     private fun request() = UserRegistrationRequest(
+        hospital = "HOSPITAL-1",
+        hospitalConsent = true,
         email = "persona@tecsup.edu.pe",
         password1 = "ClaveSegura2026!",
         password2 = "ClaveSegura2026!",

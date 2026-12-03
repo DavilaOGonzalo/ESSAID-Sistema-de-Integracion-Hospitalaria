@@ -9,7 +9,7 @@ CREATE TABLE pacientes (
   dni VARCHAR(20) NOT NULL UNIQUE,
   fecha_nacimiento DATE NULL,
   telefono VARCHAR(180) NULL,
-  SUBJECT_ID VARCHAR(120) NOT NULL UNIQUE
+  subject_id VARCHAR(120) NOT NULL UNIQUE
 );
 
 CREATE TABLE antecedentes (

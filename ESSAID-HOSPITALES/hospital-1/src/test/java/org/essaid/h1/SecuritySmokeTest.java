@@ -19,4 +19,23 @@ import org.junit.jupiter.api.Test; import org.springframework.beans.factory.anno
  @Test void adminNeedsExplicitClinicalScopeForAdministrativeVisitList() throws Exception { mvc.perform(get("/api/admin/atenciones").with(jwt().jwt(j->j.subject("admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))).andExpect(status().isForbidden()); mvc.perform(get("/api/admin/atenciones").with(jwt().jwt(j->j.subject("admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"),new SimpleGrantedAuthority("SCOPE_clinical:read:all")))).andExpect(status().isOk()); }
  @Test void adminCanManageDemographicPatients() throws Exception { var token=jwt().jwt(j->j.subject("admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN")); mvc.perform(get("/api/admin/pacientes").with(token)).andExpect(status().isOk()); mvc.perform(post("/api/admin/pacientes").with(token).contentType("application/json").content("{\"firstName\":\"Test\",\"lastName\":\"User\",\"document\":\"70000009\",\"birthDate\":\"1990-01-01\",\"contact\":\"Phone\",\"subjectId\":\"user-test\"}")).andExpect(status().isCreated()); }
  @Test void invalidPatientDataIs400() throws Exception { mvc.perform(post("/api/admin/pacientes").with(jwt().jwt(j->j.subject("admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))).contentType("application/json").content("{\"firstName\":\"\",\"lastName\":\"User\",\"document\":\"bad!\",\"subjectId\":\"user-x\"}")).andExpect(status().isBadRequest()); }
+
+ @Test void adminGeneratesAndCanRepeatTheNextThirtyDaysOfSchedules() throws Exception {
+  String code="AUTO-"+java.util.UUID.randomUUID().toString().substring(0,8);
+  String doctor="doctor-auto-"+java.util.UUID.randomUUID().toString().substring(0,8);
+  MedicalService s=new MedicalService();s.code=code;s.name="Agenda QA recurrente";s.price=new java.math.BigDecimal("40.00");s.active=true;s.accessType="DIRECT";s.authorizationRequired=false;s.paymentMode="IN_PERSON";services.save(s);assignDoctor(doctor,s);
+  String days="[\"MONDAY\",\"TUESDAY\",\"WEDNESDAY\",\"THURSDAY\",\"FRIDAY\",\"SATURDAY\",\"SUNDAY\"]";
+  String body="{\"doctorSubject\":\""+doctor+"\",\"serviceCode\":\""+code+"\",\"daysOfWeek\": "+days+",\"startTime\":\"09:00:00\",\"endTime\":\"10:00:00\",\"slotMinutes\":30}";
+  var admin=jwt().jwt(j->j.subject("hospital-admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN_HOSPITAL"));
+  mvc.perform(post("/api/admin/horarios/generar-30-dias").with(admin).contentType("application/json").content(body)).andExpect(status().isCreated()).andExpect(jsonPath("$.generated").value(30)).andExpect(jsonPath("$.from").exists()).andExpect(jsonPath("$.through").exists());
+  mvc.perform(post("/api/admin/horarios/generar-30-dias").with(admin).contentType("application/json").content(body)).andExpect(status().isCreated()).andExpect(jsonPath("$.generated").value(0)).andExpect(jsonPath("$.skippedExisting").value(30));
+ }
+
+ @Test void doctorCreationReturnsFederatedSubjectForInitialScheduleSetup() throws Exception {
+  String subject="doctor-created-"+java.util.UUID.randomUUID().toString().substring(0,8);
+  String body="{\"subject\":\""+subject+"\",\"name\":\"Médico QA\",\"license\":\"CMP-"+subject+"\",\"specialty\":\"Neurología\",\"active\":true}";
+  var admin=jwt().jwt(j->j.subject("hospital-admin-1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN_HOSPITAL"),new SimpleGrantedAuthority("ROLE_ADMIN"));
+  mvc.perform(post("/api/admin/catalogo/medicos").with(admin).contentType("application/json").content(body))
+   .andExpect(status().isCreated()).andExpect(jsonPath("$.subject").value(subject)).andExpect(jsonPath("$.active").value(true));
+ }
 }

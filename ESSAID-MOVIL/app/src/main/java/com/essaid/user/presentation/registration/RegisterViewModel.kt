@@ -45,6 +45,14 @@ class RegisterViewModel(
         it.copy(email = value)
     }
 
+    fun onHospitalChanged(value: String) = updateForm(RegistrationField.Hospital) {
+        it.copy(hospital = value)
+    }
+
+    fun onHospitalConsentChanged(value: Boolean) = updateForm(RegistrationField.HospitalConsent) {
+        it.copy(hospitalConsent = value)
+    }
+
     fun onNameChanged(value: String) = updateForm(RegistrationField.Nombre) {
         it.copy(nombre = value)
     }

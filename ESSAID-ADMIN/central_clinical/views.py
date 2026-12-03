@@ -60,6 +60,19 @@ def _error(message, status_code):
     return Response({"error": message, "status": status_code}, status=status_code)
 
 
+def _is_exact_trusted_replay(record, *, request, hospital, patient_id, source_id, resource_type, version, normalized):
+    trusted_subjects=getattr(request,'essaid_trusted_subjects',set())
+    return bool(
+        record.source_user_subject in trusted_subjects
+        and record.source_hospital==hospital
+        and record.source_patient_id==patient_id
+        and record.source_record_id==source_id
+        and record.resource_type==resource_type
+        and record.source_version_id==version
+        and record.normalized_resource==normalized
+    )
+
+
 class FHIRIngestView(APIView):
     authentication_classes = [KeycloakServiceAuthentication]
     permission_classes = [IsTrustedMobileService]
@@ -80,7 +93,8 @@ class FHIRIngestView(APIView):
         if hospital not in HOSPITAL_CODES or not patient_id or not source_id or not source_subject or source_subject != subject:
             _audit(request, operation="fhir.ingest", result="INVALID_SOURCE", hospital=hospital, patient=patient_id)
             return _error("La fuente debe incluir hospital, sujeto autenticado, paciente y registro válidos.", status.HTTP_400_BAD_REQUEST)
-        if not any(link['hospital']==hospital and link['patientId']==patient_id for link in authorized_links(request)):
+        links=authorized_links(request)
+        if not any(link['hospital']==hospital and link['patientId']==patient_id for link in links):
             return _error('No existe consentimiento y vinculación vigentes para este paciente y hospital.',403)
         if not isinstance(idempotency_key, str) or not IDEMPOTENCY_PATTERN.fullmatch(idempotency_key):
             _audit(request, operation="fhir.ingest", result="INVALID_KEY", hospital=hospital, patient=patient_id)
@@ -117,6 +131,10 @@ class FHIRIngestView(APIView):
         existing_key = ClinicalResource.objects.filter(idempotency_key=idempotency_key).first()
         if existing_key:
             if existing_key.payload_sha256 != payload_hash:
+                if _is_exact_trusted_replay(existing_key,request=request,hospital=hospital,patient_id=patient_id,
+                    source_id=source_id,resource_type=resource_type,version=version,normalized=normalized):
+                    _audit(request, operation="fhir.ingest", result="REBOUND_DUPLICATE", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
+                    return Response({"duplicate": True, "record": ClinicalResourceSerializer(existing_key).data}, status=status.HTTP_200_OK)
                 _audit(request, operation="fhir.ingest", result="IDEMPOTENCY_CONFLICT", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
                 return _error("La clave de idempotencia ya se usó para otro contenido.", status.HTTP_409_CONFLICT)
             _audit(request, operation="fhir.ingest", result="DUPLICATE", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
@@ -130,6 +148,10 @@ class FHIRIngestView(APIView):
         ).first()
         if source_match:
             if source_match.source_user_subject != source_subject:
+                if _is_exact_trusted_replay(source_match,request=request,hospital=hospital,patient_id=patient_id,
+                    source_id=source_id,resource_type=resource_type,version=version,normalized=normalized):
+                    _audit(request, operation="fhir.ingest", result="REBOUND_DUPLICATE", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
+                    return Response({"duplicate": True, "record": ClinicalResourceSerializer(source_match).data}, status=status.HTTP_200_OK)
                 _audit(request, operation="fhir.ingest", result="SOURCE_SUBJECT_CONFLICT", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
                 return _error("El identificador de origen ya está vinculado a otra identidad.", status.HTTP_409_CONFLICT)
             if source_match.payload_sha256 != payload_hash:
@@ -159,12 +181,22 @@ class FHIRIngestView(APIView):
                 head = ClinicalResourceHead.objects.select_for_update().select_related('record').get(pk=head.pk)
                 previous = head.record
                 if previous.source_user_subject != source_subject or previous.source_patient_id != patient_id:
-                    raise SourceIdentityConflict()
+                    trusted_subjects = getattr(request, 'essaid_trusted_subjects', {source_subject})
+                    same_verified_patient = (
+                        previous.source_hospital == hospital
+                        and previous.source_patient_id == patient_id
+                        and previous.source_user_subject in trusted_subjects
+                    )
+                    if not same_verified_patient:
+                        _audit(request, operation="fhir.ingest", result="SOURCE_SUBJECT_CONFLICT", hospital=hospital,
+                               patient=patient_id, resource_type=resource_type, resource_id=source_id)
+                        raise SourceIdentityConflict()
                 # Preserve old revisions without letting an older source timestamp replace a newer head.
                 if not (source_recorded_at and previous.source_recorded_at and source_recorded_at < previous.source_recorded_at):
                     head.record=record
                     head.save(update_fields=['record','synchronized_at'])
-                _audit(request, operation="fhir.ingest", result="STORED", hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
+                result = "REBOUND_REVISION" if previous.source_user_subject != source_subject else "STORED"
+                _audit(request, operation="fhir.ingest", result=result, hospital=hospital, patient=patient_id, resource_type=resource_type, resource_id=source_id)
         except IntegrityError:
             duplicate = ClinicalResource.objects.filter(
                 source_hospital=hospital, resource_type=resource_type,
@@ -195,7 +227,7 @@ class ClinicalResourceListView(APIView):
             if isinstance(realm, dict) and isinstance(realm.get("roles"), list):
                 roles = list(roles) + realm["roles"] if isinstance(roles, list) else realm["roles"]
             if "MEDICO" not in {str(role).upper() for role in roles if isinstance(role, str)}:
-                records = records.filter(source_user_subject=claims["sub"])
+                records = records.filter(source_user_subject__in=getattr(request,'essaid_trusted_subjects',{claims["sub"]}))
         elif not request.user.has_perm("central_clinical.view_clinicalresource"):
             return _error("Recurso clínico no encontrado.", status.HTTP_404_NOT_FOUND)
         resource_type = request.query_params.get("resourceType")
@@ -220,7 +252,7 @@ class ClinicalResourceDetailView(APIView):
         if not record:
             return _error("Recurso central no encontrado.", status.HTTP_404_NOT_FOUND)
         claims = request.auth if isinstance(request.auth, dict) else {}
-        if claims.get("sub") and record.source_user_subject != claims["sub"]:
+        if claims.get("sub") and record.source_user_subject not in getattr(request,'essaid_trusted_subjects',{claims["sub"]}):
             return _error("Recurso central no encontrado.", status.HTTP_404_NOT_FOUND)
         if not claims.get("sub") and not request.user.has_perm("central_clinical.view_clinicalresource"):
             return _error("Recurso central no encontrado.", status.HTTP_404_NOT_FOUND)
@@ -237,7 +269,9 @@ class MyClinicalResourceListView(APIView):
         subject = claims.get("sub")
         if not subject:
             return _error("La lectura propia requiere una identidad de servicio autenticada.", status.HTTP_403_FORBIDDEN)
-        records = filter_authorized(current_resources(ClinicalResource.objects.filter(source_user_subject=subject), request),request)
+        records = filter_authorized(current_resources(ClinicalResource.objects.all(), request),request)
+        trusted_subjects=getattr(request,'essaid_trusted_subjects',{subject})
+        records=records.filter(source_user_subject__in=trusted_subjects)
         hospital = request.query_params.get("hospital", "").upper()
         if hospital:
             if hospital not in HOSPITAL_CODES:

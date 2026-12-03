@@ -3,6 +3,7 @@ package com.essaid.user.presentation.patienthistory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import com.essaid.user.ui.components.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.animateContentSize
@@ -10,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,9 +25,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlin.math.roundToInt
 
 data class DoctorHospitalState(val hospital:String="HOSPITAL-1",val patients:List<String> = emptyList(),val agenda:List<String> = emptyList(),val history:List<String> = emptyList(),val busy:Boolean=false,val message:String?=null)
+
+private val doctorHospitalNames = mapOf(
+    "HOSPITAL-1" to "Hospital Nacional Arzobispo Loayza",
+    "HOSPITAL-2" to "Hospital Nacional Cayetano Heredia",
+    "HOSPITAL-3" to "Hospital Nacional Dos de Mayo",
+)
+
+private fun doctorHospitalName(code: String): String = doctorHospitalNames[code] ?: code
+
 class DoctorHospitalViewModel(private val repository:DoctorHospitalRepository=DoctorHospitalRepository()):ViewModel(){
     private val mutable=MutableStateFlow(DoctorHospitalState());val state=mutable.asStateFlow()
     private fun operation(block:suspend ()->Unit){if(mutable.value.busy)return;viewModelScope.launch{mutable.value=mutable.value.copy(busy=true,message=null);try{block()}catch(c:CancellationException){throw c}catch(_:Exception){mutable.value=mutable.value.copy(message="El hospital rechazó la operación o no está disponible. Comprueba tu vinculación profesional y asistencial.")}finally{mutable.value=mutable.value.copy(busy=false)}}}
@@ -52,9 +68,12 @@ class DoctorHospitalViewModel(private val repository:DoctorHospitalRepository=Do
     LaunchedEffect(token){viewModel.select(token,state.hospital)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
         ScreenMasthead("Tu jornada profesional","Cuidar, paso a paso.")
-        ExpressiveHero("AGENDA Y ATENCIÓN", "Presente en\ncada consulta.",state.hospital+" · Registra la atención en el hospital de origen.",doctor=true)
+        ExpressiveHero("AGENDA Y ATENCIÓN", "Presente en\ncada consulta.","${doctorHospitalName(state.hospital)} · Registra la atención en el hospital de origen.",doctor=true)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            for(n in 1..3)FilterChip(selected=state.hospital=="HOSPITAL-$n",onClick={patientId="";selectedAppointment=null;viewModel.select(token,"HOSPITAL-$n")},enabled=!state.busy,label={Text("Hospital $n")})
+            for(n in 1..3) {
+                val code = "HOSPITAL-$n"
+                FilterChip(selected=state.hospital==code,onClick={patientId="";selectedAppointment=null;viewModel.select(token,code)},enabled=!state.busy,label={Text(doctorHospitalName(code))})
+            }
         }
         if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         state.message?.let{message->AccentCard{Text(message,style=MaterialTheme.typography.bodyMedium)}}
@@ -70,17 +89,60 @@ class DoctorHospitalViewModel(private val repository:DoctorHospitalRepository=Do
             0->{
                 SectionLabel("Tu agenda asignada","Selecciona una cita para continuar la atención")
                 if(state.agenda.isEmpty())AccentCard{Text("No hay citas asignadas disponibles.")}
+                val density=LocalDensity.current
                 for(raw in state.agenda){val a=JSONObject(raw)
-                    AccentCard{
+                    val appointmentId=a.optLong("id")
+                    val appointmentStatus=a.optString("status")
+                    var swipeOffset by remember(state.hospital,appointmentId){mutableFloatStateOf(0f)}
+                    val swipeThreshold=with(density){96.dp.toPx()}
+                    val recordId = a.optLong("patientRecordId")
+                    val agendaPatientName = a.optString("patientName")
+                        .takeIf { it.isNotBlank() && !it.equals("null null", ignoreCase = true) && !it.equals("null", ignoreCase = true) }
+                    val linkedPatientName = state.patients.asSequence()
+                        .map { JSONObject(it) }
+                        .firstOrNull { it.optLong("recordId") == recordId }
+                        ?.let { patient ->
+                            listOf(patient.optString("firstName"), patient.optString("lastName"))
+                                .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                                .joinToString(" ")
+                                .takeIf(String::isNotBlank)
+                        }
+                    val patientDisplayName = agendaPatientName ?: linkedPatientName ?: "Paciente #$recordId"
+                    Box(Modifier.fillMaxWidth()){
+                      Surface(Modifier.matchParentSize().padding(vertical=4.dp),shape=MaterialTheme.shapes.large,
+                        color=if(swipeOffset<0)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer){
+                        Box(Modifier.fillMaxSize().padding(horizontal=24.dp),contentAlignment=if(swipeOffset<0)Alignment.CenterEnd else Alignment.CenterStart){
+                          Text(if(swipeOffset<0)"Cancelar cita" else "Completar cita",style=MaterialTheme.typography.labelLarge,
+                            color=if(swipeOffset<0)MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                      }
+                      AccentCard(Modifier.offset{IntOffset(swipeOffset.roundToInt(),0)}.pointerInput(state.hospital,appointmentId,appointmentStatus,state.busy){
+                        detectHorizontalDragGestures(
+                          onHorizontalDrag={_,delta->swipeOffset=(swipeOffset+delta).coerceIn(-swipeThreshold*1.5f,swipeThreshold*1.5f)},
+                          onDragEnd={
+                            val action=when{
+                              !state.busy&&swipeOffset>=swipeThreshold&&appointmentStatus=="EN_ATENCION"->"COMPLETE"
+                              !state.busy&&swipeOffset<=-swipeThreshold&&appointmentStatus=="CONFIRMADA"->"CANCEL"
+                              else->null
+                            }
+                            swipeOffset=0f
+                            if(action!=null)viewModel.save(token,"estado-cita",mapOf("action" to action),appointmentId)
+                          },
+                          onDragCancel={swipeOffset=0f}
+                        )
+                      }){
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                             Text("Cita ${a.optLong("id")}",style=MaterialTheme.typography.titleLarge)
                             StatusPill(when(a.optString("status")){"CONFIRMADA"->"Confirmada";"EN_ATENCION"->"En atención";"COMPLETADA"->"Completada";"NO_ASISTIO"->"No asistió";else->a.optString("status")},positive=a.optString("status")=="CONFIRMADA")
                         }
-                        Text(a.optString("start").replace("T"," · "),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
-                        Text("${a.optString("serviceCode")} · Paciente ${a.optLong("patientRecordId")}",style=MaterialTheme.typography.bodyMedium)
+                        Text(formatAppointmentDateTime(a.optString("start")),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
+                        Text(patientDisplayName,style=MaterialTheme.typography.bodyLarge)
+                        Text("Servicio: ${a.optString("serviceCode")}",style=MaterialTheme.typography.bodyMedium)
+                        Text(if(appointmentStatus=="CONFIRMADA")"Desliza ← para cancelar" else "Desliza → para completar",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(onClick={patientId=a.optLong("patientRecordId").toString();selectedAppointment=a.optLong("id");workspace=1},modifier=Modifier.fillMaxWidth()){Text("Abrir espacio de atención")}
                         if(a.optString("status")=="CONFIRMADA")Button(onClick={viewModel.save(token,"estado-cita",mapOf("action" to "START"),a.optLong("id"))},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Iniciar atención")}
                         if(a.optString("status")=="EN_ATENCION")Button(onClick={viewModel.save(token,"estado-cita",mapOf("action" to "COMPLETE"),a.optLong("id"))},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Finalizar atención")}
+                    }
                     }
                 }
                 SectionLabel("Pacientes autorizados","La relación asistencial determina qué pacientes puedes consultar")
@@ -133,4 +195,10 @@ class DoctorHospitalViewModel(private val repository:DoctorHospitalRepository=Do
         }
         Spacer(Modifier.height(12.dp))
     }
+}
+
+private fun formatAppointmentDateTime(value: String): String = try {
+    LocalDateTime.parse(value).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm"))
+} catch (_: Exception) {
+    value.replace("T", " · ").take(16)
 }

@@ -1,0 +1,16 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+ARG HOSPITAL_DIR
+ARG JAR_NAME
+WORKDIR /src
+COPY ${HOSPITAL_DIR}/pom.xml pom.xml
+COPY ${HOSPITAL_DIR}/src src
+RUN mvn -B -DskipTests package
+
+FROM eclipse-temurin:21-jre
+ARG JAR_NAME
+WORKDIR /app
+COPY --from=build /src/target/${JAR_NAME}.jar /app/app.jar
+RUN useradd --system --uid 10001 --no-create-home appuser
+USER appuser
+EXPOSE 8080
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=65", "-Duser.timezone=America/Lima", "-jar", "/app/app.jar"]

@@ -8,16 +8,23 @@ if (Test-Path -LiteralPath $federationPath) {
     $configuration = Get-Content -LiteralPath $federationPath -Raw | ConvertFrom-Json
     foreach ($property in $configuration.PSObject.Properties) { [Environment]::SetEnvironmentVariable($property.Name, $property.Value, 'Process') }
 }
-$env:DB_HOST = '127.0.0.1'
-$env:DB_PORT = if ($env:ESSAID_DB_PORT) { $env:ESSAID_DB_PORT } else { '3307' }
-if (-not $env:DB_USER) { $env:DB_USER = 'root' }
-if (-not $env:DB_PASSWORD) {
-    $securePassword = Read-Host 'Contraseña MariaDBEssaid (3307)' -AsSecureString
-    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-    try { $env:DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
+$supabaseConfigPath = Join-Path $runtime 'supabase-connections.dpapi.json'
+$useSupabase = Test-Path -LiteralPath $supabaseConfigPath
+if ($useSupabase) {
+    . (Join-Path $PSScriptRoot 'tools\load-local-supabase.ps1') -DatabaseTarget central
+    Write-Host 'Base remota Supabase: PostgreSQL con SSL.'
+} else {
+    $env:DB_HOST = '127.0.0.1'
+    $env:DB_PORT = if ($env:ESSAID_DB_PORT) { $env:ESSAID_DB_PORT } else { '3307' }
+    if (-not $env:DB_USER) { $env:DB_USER = 'root' }
+    if (-not $env:DB_PASSWORD) {
+        $securePassword = Read-Host 'Contraseña MariaDBEssaid (3307)' -AsSecureString
+        $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try { $env:DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
+    }
+    $env:DB_ENGINE = 'mysql'
 }
-$env:DB_ENGINE = 'mysql'
 $env:DEBUG = 'true'
 $lanAddress = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
     Sort-Object RouteMetric, InterfaceMetric |
@@ -43,15 +50,15 @@ foreach ($service in @(
         [IO.File]::WriteAllText($secretPath, [Convert]::ToBase64String($bytes))
     }
     $env:SECRET_KEY = [IO.File]::ReadAllText($secretPath)
-    $env:DB_NAME = $service.Database
+    $env:DB_NAME = if ($useSupabase) { 'postgres' } else { $service.Database }
     $folder = Join-Path $PSScriptRoot $service.Folder
     Push-Location $folder
     try {
         & $python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('Base conectada:', connection.settings_dict['NAME'])"
-        if ($LASTEXITCODE -ne 0) { throw 'No se pudo conectar a MySQL.' }
+        if ($LASTEXITCODE -ne 0) { throw 'No se pudo conectar a la base ESSAID configurada.' }
     } finally { Pop-Location }
     $bindAddress = if ($service.Name -eq 'mobile') { '0.0.0.0' } else { '127.0.0.1' }
-    Start-Process -FilePath $python -ArgumentList @('manage.py', 'runserver', "${bindAddress}:$($service.Port)", '--noreload') -WorkingDirectory $folder -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime ($service.Name + '-out.log')) -RedirectStandardError (Join-Path $runtime ($service.Name + '-error.log')) | Out-Null
+    Start-Process -FilePath $python -ArgumentList @('manage.py', 'runserver', "${bindAddress}:$($service.Port)", '--noreload', '--nothreading') -WorkingDirectory $folder -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime ($service.Name + '-out.log')) -RedirectStandardError (Join-Path $runtime ($service.Name + '-error.log')) | Out-Null
     Write-Host "$($service.Name): http://${bindAddress}:$($service.Port)"
 }
 $workerFolder=Join-Path $PSScriptRoot 'ESSAID-MOVIL\backend'

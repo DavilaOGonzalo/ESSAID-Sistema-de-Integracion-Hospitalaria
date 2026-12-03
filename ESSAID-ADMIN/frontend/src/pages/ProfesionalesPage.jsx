@@ -8,6 +8,10 @@ const NOMBRES = {
   'HOSPITAL-3': 'Hospital Nacional Dos de Mayo',
 };
 const RECURSOS = ['medicos', 'asignaciones', 'sedes', 'servicios'];
+const DIAS_SEMANA = [
+  ['MONDAY', 'Lun'], ['TUESDAY', 'Mar'], ['WEDNESDAY', 'Mié'],
+  ['THURSDAY', 'Jue'], ['FRIDAY', 'Vie'], ['SATURDAY', 'Sáb'], ['SUNDAY', 'Dom'],
+];
 
 async function obtenerCatalogo(hospital) {
   const datos = {};
@@ -28,6 +32,10 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
   const [servicio, setServicio] = useState('');
   const [sede, setSede] = useState('');
   const [consultorio, setConsultorio] = useState('');
+  const [diasAtencion, setDiasAtencion] = useState([]);
+  const [horaInicio, setHoraInicio] = useState('09:00');
+  const [horaFin, setHoraFin] = useState('13:00');
+  const [duracionCita, setDuracionCita] = useState('30');
   const [catalogo, setCatalogo] = useState({ medicos: [], asignaciones: [], sedes: [], servicios: [] });
   const [obsoleto, setObsoleto] = useState(false);
   const [cargando, setCargando] = useState(false);
@@ -87,8 +95,9 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
     const perfil = medicosDisponibles.find((item) => String(item.accountId) === medico);
     const servicioElegido = catalogo.servicios.find((item) => String(item.id) === servicio && item.active !== false);
     const sedeElegida = sedesDisponibles.find((item) => String(item.id) === sede);
-    if (!perfil || !servicioElegido || !sedeElegida || !consultorios.some((item) => String(item.id) === consultorio)) {
-      setError('Selecciona una cuenta médica, servicio, sede y consultorio válidos.');
+    if (!perfil || !servicioElegido || !sedeElegida || !consultorios.some((item) => String(item.id) === consultorio)
+      || diasAtencion.length === 0 || !horaInicio || !horaFin || horaInicio >= horaFin) {
+      setError('Selecciona médico, servicio, sede, consultorio y un horario válido con al menos un día.');
       return;
     }
     setGuardando(true); setError(''); setMensaje('');
@@ -101,7 +110,7 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
           body: JSON.stringify({ accountId: perfil.accountId, active: true }),
         });
         medicoYaRegistrado = true;
-        medicoHospital = { id: creado.data?.id, accountId: perfil.accountId, active: true };
+        medicoHospital = { id: creado.data?.id, subject: creado.data?.subject, accountId: perfil.accountId, active: true };
         if (!medicoHospital.id) throw new Error('El hospital no confirmó el registro del profesional. Actualiza el catálogo antes de continuar.');
       } else if (!medicoHospital.active) {
         await api(`${ROOT}${hospital}/medicos/${medicoHospital.id}/`, {
@@ -114,7 +123,7 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
       const duplicada = catalogo.asignaciones.some((item) => item.subject === medicoHospital.subject
         && item.serviceCode === servicioElegido.code && item.site === sedeElegida.name && item.room === room.name);
       if (duplicada) {
-        setMensaje('El profesional ya está habilitado para ese servicio, sede y consultorio.');
+        setMensaje('El profesional ya estaba habilitado para ese servicio, sede y consultorio.');
       } else {
         await api(`${ROOT}${hospital}/asignaciones/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -122,6 +131,18 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
         });
         setMensaje(`${perfil.nombre} ${perfil.apellido} quedó habilitado en ${NOMBRES[hospital]}.`);
       }
+      const agenda = await api(`${ROOT}${hospital}/horarios-generar/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          doctorSubject: medicoHospital.subject,
+          serviceCode: servicioElegido.code,
+          daysOfWeek: diasAtencion,
+          startTime: `${horaInicio}:00`,
+          endTime: `${horaFin}:00`,
+          slotMinutes: Number(duracionCita),
+        }),
+      });
+      setMensaje(`${perfil.nombre} quedó habilitado y se generaron ${agenda.data?.generated ?? 0} fechas de atención del ${agenda.data?.from} al ${agenda.data?.through}.`);
       await cargarCatalogo(hospital);
     } catch (fallo) {
       setError(medicoYaRegistrado
@@ -162,6 +183,12 @@ export default function ProfesionalesPage({ hospitales = [], cuentas = [] }) {
           <option value="">Selecciona un consultorio</option>
           {consultorios.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
+        <fieldset className="professional-days"><legend>Días de atención para los próximos 30 días</legend>
+          {DIAS_SEMANA.map(([dia, etiqueta]) => <label key={dia}><input type="checkbox" checked={diasAtencion.includes(dia)} onChange={() => setDiasAtencion((actual) => actual.includes(dia) ? actual.filter((item) => item !== dia) : [...actual, dia])} /> {etiqueta}</label>)}
+        </fieldset>
+        <label>Desde<input type="time" required value={horaInicio} onChange={(event) => setHoraInicio(event.target.value)} /></label>
+        <label>Hasta<input type="time" required value={horaFin} onChange={(event) => setHoraFin(event.target.value)} /></label>
+        <label>Duración de la cita<select value={duracionCita} onChange={(event) => setDuracionCita(event.target.value)}>{[15, 20, 30, 45, 60].map((minutos) => <option key={minutos} value={minutos}>{minutos} min</option>)}</select></label>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {mensaje && <p className="success-message" role="status">{mensaje}</p>}

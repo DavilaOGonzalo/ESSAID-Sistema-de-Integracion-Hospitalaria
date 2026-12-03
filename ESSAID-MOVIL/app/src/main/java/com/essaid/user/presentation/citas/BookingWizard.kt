@@ -33,9 +33,18 @@ import com.essaid.user.ui.components.*
     var slot by remember{mutableStateOf<BloqueHorario?>(null)}
     var authorization by remember{mutableStateOf("")}
     var payment by remember{mutableStateOf(false)}
+    var handledReservationVersion by remember{mutableStateOf(state.reservationVersion)}
     val hospitals=listOf("HOSPITAL-1" to "Hospital Nacional Arzobispo Loayza","HOSPITAL-2" to "Hospital Nacional Cayetano Heredia","HOSPITAL-3" to "Hospital Nacional Dos de Mayo")
     LaunchedEffect(hospital,token){if(hospital.isNotBlank())catalog.cargarServicios(token,hospital)}
     LaunchedEffect(hospital,service,token){viewModel.cargarDisponibilidad(token,hospital,service)}
+    LaunchedEffect(state.reservationVersion,hospital,service,token){
+        if(state.reservationVersion>handledReservationVersion&&hospital.isNotBlank()&&service.isNotBlank()){
+            handledReservationVersion=state.reservationVersion
+            day=""
+            slot=null
+            viewModel.cargarDisponibilidad(token,hospital,service)
+        }
+    }
     val loaded=catalogState as? HospitalServicesUiState.Success
     val services=loaded?.takeIf{it.hospitalId==hospital}?.servicios.orEmpty().filter{it.disponible}
     val selected=services.firstOrNull{it.id==service}
@@ -59,14 +68,15 @@ import com.essaid.user.ui.components.*
                 if(options.size>1)BookingChoice("Servicio de la especialidad",selected?.nombreServicio.orEmpty(),options.map{it.id to it.nombreServicio}){service=it;doctor="";day="";slot=null;payment=false}
                 if(service.isNotBlank()){
                     if(state.isLoading)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(state.message!=null)TextButton(onClick={viewModel.cargarDisponibilidad(token,hospital,service)}){Text("Reintentar consulta de horarios")}
                     val doctors=selected?.doctors?.map{it.subject to it.nombre}.orEmpty().ifEmpty{
                         slots.distinctBy{it.doctorSubject}.map{it.doctorSubject to it.doctorName.ifBlank{"Nombre no informado por el hospital"}}
                     }
                     BookingChoice("3. Médico disponible",doctors.firstOrNull{it.first==doctor}?.second.orEmpty(),doctors){doctor=it;day="";slot=null}
-                    if(!state.isLoading&&slots.isEmpty())Text("No hay cupos disponibles en los próximos 90 días para este servicio.")
+                    if(!state.isLoading&&state.message==null&&slots.isEmpty())Text("No hay cupos disponibles en los próximos 90 días para este servicio.")
                     if(doctor.isNotBlank()){
                         val days=slots.filter{it.doctorSubject==doctor}.map{it.fecha}.distinct().sorted()
-                        if(!state.isLoading&&days.isEmpty())Text("Este médico no tiene horarios libres para el servicio seleccionado.")
+                        if(!state.isLoading&&state.message==null&&days.isEmpty())Text("Este médico no tiene horarios libres para el servicio seleccionado.")
                         BookingChoice("4. Día disponible",day,days.map{it to it}){day=it;slot=null}
                         if(day.isNotBlank()){
                             val times=slots.filter{it.doctorSubject==doctor&&it.fecha==day}

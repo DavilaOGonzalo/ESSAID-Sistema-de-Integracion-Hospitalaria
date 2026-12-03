@@ -99,6 +99,18 @@ fun RegisterScreen(
 
                 StatusBanner(state.status, state.message)
 
+                HospitalField(
+                    selected = state.form.hospital,
+                    onSelected = viewModel::onHospitalChanged,
+                    error = state.errorFor(RegistrationField.Hospital),
+                )
+                ConsentRow(
+                    checked = state.form.hospitalConsent,
+                    onCheckedChange = viewModel::onHospitalConsentChanged,
+                    text = "Solicito vincular mi cuenta con el hospital elegido. El acceso a mis datos quedará pendiente hasta que el hospital verifique mi identidad.",
+                    error = state.errorFor(RegistrationField.HospitalConsent),
+                )
+
                 RegistrationTextField(
                     value = state.form.nombre,
                     onValueChange = viewModel::onNameChanged,
@@ -369,6 +381,31 @@ private fun DocumentTypeField(
                     onSelected("CE")
                 },
             )
+        }
+    }
+    FieldErrorText(error)
+}
+
+@Composable
+private fun HospitalField(selected: String, onSelected: (String) -> Unit, error: String?) {
+    var expanded by remember { mutableStateOf(false) }
+    val hospitals = listOf(
+        "HOSPITAL-1" to "Hospital Nacional Arzobispo Loayza",
+        "HOSPITAL-2" to "Hospital Nacional Cayetano Heredia",
+        "HOSPITAL-3" to "Hospital Nacional Dos de Mayo",
+    )
+    val label = hospitals.firstOrNull { it.first == selected }?.second ?: "Selecciona el hospital"
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(label)
+                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Seleccionar hospital")
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            hospitals.forEach { (code, name) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; onSelected(code) })
+            }
         }
     }
     FieldErrorText(error)

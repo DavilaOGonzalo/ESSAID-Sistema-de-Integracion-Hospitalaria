@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { api, borrarToken, configurarSesionExpirada, guardarToken, leerToken } from '../api'
+import { api, borrarToken, configurarSesionExpirada, guardarToken, leerToken, restaurarSesion } from '../api'
 
 const CLAVE_USUARIO = 'essaid_usuario'
 const AuthContext = createContext(null)
@@ -25,6 +25,13 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     configurarSesionExpirada(cerrarSesion)
   }, [cerrarSesion])
+
+  useEffect(() => {
+    if (!usuario) return undefined
+    let vigente = true
+    restaurarSesion().then(ok => { if (vigente && !ok) cerrarSesion() })
+    return () => { vigente = false }
+  }, [cerrarSesion, usuario])
 
   // Guarda el token y los datos de identidad recibidos al iniciar sesión.
   const iniciarSesion = useCallback(async (correo, password) => {

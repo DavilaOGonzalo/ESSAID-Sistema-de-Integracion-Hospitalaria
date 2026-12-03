@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,6 +22,7 @@ HOSPITAL_NAMES = {
     "HOSPITAL-2": "Hospital Nacional Cayetano Heredia",
     "HOSPITAL-3": "Hospital Nacional Dos de Mayo",
 }
+logger = logging.getLogger(__name__)
 
 
 class OwnActivityView(APIView):
@@ -42,7 +45,17 @@ class OwnActivityView(APIView):
             )
             result = _json_request(f"{base}/api/central/audit/me/?limit=100", token, timeout=5)
         except IntegrationError as error:
-            status_code = error.http_status if error.http_status in (401, 403) else 503
+            logger.warning("Own activity upstream failed: code=%s status=%s", error.code, error.http_status)
+            # The patient's access token was already accepted by
+            # IntegratedUserAuthentication. A 401 from the delegated central
+            # API/Keycloak is an upstream service-auth failure, not an expired
+            # browser session; don't forward it as 401 or the portal logs out.
+            if error.http_status == 403:
+                status_code = 403
+            elif error.http_status == 401:
+                status_code = 502
+            else:
+                status_code = 503
             return Response({"detail": "No se pudo consultar la actividad."}, status=status_code)
 
         profile = Usuario.objects.filter(cuenta=request.user).first()

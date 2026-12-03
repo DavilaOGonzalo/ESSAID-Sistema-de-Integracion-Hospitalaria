@@ -21,6 +21,13 @@ object RegistrationValidator {
         val phone = form.celular.trim()
         val birthDate = form.fechaNacimiento.trim()
 
+        if (form.hospital !in setOf("HOSPITAL-1", "HOSPITAL-2", "HOSPITAL-3")) {
+            errors[RegistrationField.Hospital.wireName] = "Selecciona el hospital donde deseas atenderte."
+        }
+        if (!form.hospitalConsent) {
+            errors[RegistrationField.HospitalConsent.wireName] = "Autoriza la solicitud de vínculo con el hospital elegido."
+        }
+
         if (form.nombre.trim().isEmpty()) {
             errors[RegistrationField.Nombre.wireName] = "Ingresa tu nombre."
         } else if (form.nombre.trim().length > 100) {

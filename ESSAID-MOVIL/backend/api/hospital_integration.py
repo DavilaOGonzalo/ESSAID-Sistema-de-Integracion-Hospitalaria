@@ -2,6 +2,7 @@ import base64
 import hashlib
 import html
 import json
+import logging
 import socket
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
@@ -20,6 +21,8 @@ from fhir.resources.R4B.patient import Patient
 from fhir.resources.R4B.observation import Observation
 from fhir.resources.R4B.servicerequest import ServiceRequest
 from pydantic import ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 HOSPITALS = (
@@ -139,6 +142,12 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _json_request(url, token, *, method="GET", body=None, timeout):
     headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    # Internal service-to-service requests still reach Django behind Caddy's
+    # HTTPS-only security middleware. Mark this trusted Docker-network hop as
+    # HTTPS so Django does not redirect it to an unreachable TLS port.
+    central_base = getattr(settings, "ESSAID_CENTRAL_API_URL", "").rstrip("/")
+    if central_base and url.startswith(f"{central_base}/"):
+        headers["X-Forwarded-Proto"] = "https"
     payload = None
     if body is not None:
         headers["Content-Type"] = "application/json"
@@ -481,14 +490,17 @@ def _hospital_records(code, url_setting, audience, subject_token, subject, broke
     base = getattr(settings, url_setting, "").rstrip("/")
     if not base:
         return {"sourceHospital": code, "status": "UNAVAILABLE", "errorCode": "HOSPITAL_URL_NOT_CONFIGURED", "records": []}
+    stage = "token_exchange"
     try:
         token = broker.exchange(subject_token, subject, audience, ["patient:read"])
+        stage = "patient_read"
         patient = _json_request(f"{base}/api/pacientes/me", token, timeout=getattr(settings, "HOSPITAL_READ_TIMEOUT", 5))
         if not isinstance(patient, dict) or patient.get("sourceHospital") != code or patient.get("recordId") is None:
             raise IntegrationError("UPSTREAM_CONTRACT_INVALID")
         patient_id = str(patient["recordId"])
         if patient_id != link.hospital_patient_id:
             return {'sourceHospital':code,'status':'DENIED','records':[]}
+        stage = "clinical_reads"
         history = _json_request(f"{base}/api/pacientes/{patient_id}/antecedentes", token, timeout=getattr(settings, "HOSPITAL_READ_TIMEOUT", 5))
         visits = _json_request(f"{base}/api/pacientes/{patient_id}/atenciones", token, timeout=getattr(settings, "HOSPITAL_READ_TIMEOUT", 5))
         authorizations = _json_request(f"{base}/api/pacientes/{patient_id}/autorizaciones", token, timeout=getattr(settings, "HOSPITAL_READ_TIMEOUT", 5))
@@ -545,6 +557,7 @@ def _hospital_records(code, url_setting, audience, subject_token, subject, broke
         from .clinical_mapping import normalize_clinical_entry
         if not isinstance(entries,list):
             raise IntegrationError('UPSTREAM_CONTRACT_INVALID')
+        stage = "clinical_normalization"
         for entry in entries:
             if not isinstance(entry,dict) or entry.get('sourceHospital') != code or str(entry.get('patientRecordId')) != patient_id:
                 raise IntegrationError('UPSTREAM_CONTRACT_INVALID')
@@ -560,7 +573,9 @@ def _hospital_records(code, url_setting, audience, subject_token, subject, broke
             # Corrections keep the same logical source identifier and add an immutable central revision.
             items.append((resource['resourceType'],'fact-'+logical_id,resource,entry,entry.get('recordedAt')))
         for _resource_type, source_id, resource, raw, recorded_at in items:
+            stage = "central_ingest"
             stored.append(_ingest(central_token, code, subject, patient_id, source_id, resource, raw, recorded_at))
+        stage = "central_readback"
         central_page = _read_stored(central_token, code)
         return {
             "sourceHospital": code,
@@ -571,6 +586,10 @@ def _hospital_records(code, url_setting, audience, subject_token, subject, broke
             "count": central_page.get("count", 0),
         }
     except IntegrationError as error:
+        logger.warning(
+            "Patient record federation failed: hospital=%s stage=%s code=%s upstream_status=%s",
+            code, stage, error.code, error.http_status,
+        )
         if error.http_status == 404:
             return {"sourceHospital": code, "status": "NOT_LINKED", "records": []}
         if error.http_status in {401, 403}:
@@ -591,6 +610,12 @@ def _hospital_records(code, url_setting, audience, subject_token, subject, broke
                 "count": cached["count"],
             }
         return {"sourceHospital": code, "status": "UNAVAILABLE", "errorCode": error.code, "records": []}
+    except Exception as error:
+        logger.exception(
+            "Patient record federation crashed: hospital=%s stage=%s exception=%s",
+            code, stage, type(error).__name__,
+        )
+        raise
 
 
 def fetch_stored_records(subject_token, claims):
@@ -605,6 +630,31 @@ def fetch_stored_records(subject_token, claims):
         stored=_read_stored(central,code)
         outcomes.append({'sourceHospital':code,'status':'STORED_AVAILABLE','records':stored['results'],'count':stored['count']})
     return {'status':'STORED','hospitals':outcomes}
+
+
+def rebind_verified_links_to_active_subject(user, subject):
+    """Carry a verified patient's links across their trusted ESSAID identity rotation.
+
+    A link can only move when it belongs to this local account, is still
+    consented and verified, and its old subject is present in that account's
+    own FederatedIdentityBinding history.
+    """
+    from usuarios.models import FederatedIdentityBinding, PatientHospitalLink
+
+    if not user or not subject:
+        return 0
+    previous_subjects = FederatedIdentityBinding.objects.filter(account=user).exclude(
+        subject=subject
+    ).values_list("subject", flat=True)
+    if not previous_subjects.exists():
+        return 0
+    return PatientHospitalLink.objects.filter(
+        patient__usuario__cuenta=user,
+        federated_subject__in=previous_subjects,
+        status="VERIFIED",
+        consent_at__isnull=False,
+        revoked_at__isnull=True,
+    ).update(federated_subject=subject)
 
 
 def _hospital_worker(*args):

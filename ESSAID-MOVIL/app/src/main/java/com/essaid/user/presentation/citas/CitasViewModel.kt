@@ -9,13 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.net.SocketTimeoutException
 
 data class CitasUiState(
     val bloques: List<BloqueHorario> = emptyList(),
     val misCitas: MisCitasOutcome = MisCitasOutcome.Empty,
     val isLoading: Boolean = false,
     val message: String? = null,
-    val successMessage: String? = null
+    val successMessage: String? = null,
+    val reservationVersion: Int = 0
 )
 
 class CitasViewModel(
@@ -31,7 +33,11 @@ class CitasViewModel(
             _uiState.value=_uiState.value.copy(isLoading=true)
             try{val slots=repository.disponibilidad(token,hospital,servicio);_uiState.value=_uiState.value.copy(bloques=slots,isLoading=false)}
             catch(e:kotlinx.coroutines.CancellationException){throw e}
-            catch(e:Exception){_uiState.value=_uiState.value.copy(isLoading=false,message="No se pudo consultar la agenda del hospital. Intenta actualizar.")}
+            catch(e:Exception){
+                val message=if(e is SocketTimeoutException)"La consulta de horarios tardó demasiado. Comprueba tu conexión y vuelve a intentarlo."
+                else e.message?.takeIf{it.isNotBlank()&&it!="timeout"}?:"No se pudo consultar la agenda del hospital. Intenta actualizar."
+                _uiState.value=_uiState.value.copy(isLoading=false,message=message)
+            }
         }
     }
 
@@ -48,12 +54,13 @@ class CitasViewModel(
 
     fun reservarCita(token: String, pacienteId: String, hospitalId: String, fecha: String, hora: String, serviceCode: String = "CONS-GEN",scheduleId:Long?=null,authorizationId:Long?=null) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, message = null)
+            _uiState.value = _uiState.value.copy(isLoading = true, message = null, successMessage = null)
             val result = repository.reservarCita(token, pacienteId, hospitalId, fecha, hora, serviceCode,scheduleId,authorizationId)
             if (result.isSuccess) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
-                    successMessage = "¡Cita reservada con éxito para el $fecha a las $hora!"
+                    successMessage = "¡Cita reservada con éxito para el $fecha a las $hora!",
+                    reservationVersion = _uiState.value.reservationVersion + 1
                 )
                 cargarMisCitas(token, pacienteId)
             } else {

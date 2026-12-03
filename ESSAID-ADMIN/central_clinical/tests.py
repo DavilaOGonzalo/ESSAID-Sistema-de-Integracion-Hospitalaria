@@ -3,9 +3,33 @@ from django.core.management import call_command
 from django.test import TestCase
 from rest_framework.test import APIClient
 from unittest.mock import patch
+from types import SimpleNamespace
+from django.test import SimpleTestCase, override_settings
+
+from .access import AccessProviderUnavailable, authorized_links
 
 from .fhir import InvalidFHIRResource, validate_fhir_resource
 from .models import ClinicalAuditEvent, ClinicalResource, ClinicalResourceHead, HospitalCatalogRecord
+
+
+class AuthorizedLinksInternalServiceTests(SimpleTestCase):
+    @override_settings(ESSAID_IDENTITY_API_URL="http://mobile:8001")
+    @patch("central_clinical.access.urlopen")
+    def test_trusted_docker_identity_call_forwards_original_https_scheme(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"subject":"patient-1","links":[]}'
+        request = SimpleNamespace(headers={"Authorization": "Bearer opaque"}, auth={"sub": "patient-1"})
+
+        self.assertEqual(authorized_links(request), [])
+        sent_request = mock_urlopen.call_args.args[0]
+        self.assertEqual(sent_request.get_header("X-forwarded-proto"), "https")
+        self.assertEqual(sent_request.full_url, "http://mobile:8001/api/identity/clinical-access/")
+
+    @override_settings(ESSAID_IDENTITY_API_URL="http://untrusted.example:8001")
+    def test_rejects_nonlocal_plain_http_identity_url(self):
+        request = SimpleNamespace(headers={}, auth={"sub": "patient-1"})
+        with self.assertRaises(AccessProviderUnavailable):
+            authorized_links(request)
 
 
 class FHIRIngestTests(TestCase):
@@ -73,6 +97,62 @@ class FHIRIngestTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["duplicate"])
         self.assertEqual(ClinicalResource.objects.count(), 1)
+
+    def test_verified_historical_subject_replays_same_resource_after_rotation(self):
+        self.assertEqual(self.post_resource().status_code, 201)
+        user = type("RotatedUser", (), {"is_authenticated": True, "has_perm": lambda _self, permission: False})()
+        self.client.force_authenticate(user=user, token={"sub": "active-subject", "azp": "essaid-mobile", "scope": "fhir:write"})
+
+        def authorized_for_same_account(request):
+            request.essaid_trusted_subjects={"mobile-service", "active-subject"}
+            return [{"hospital": "HOSPITAL-1", "patientId": "p-123"}]
+
+        with patch("central_clinical.views.authorized_links", side_effect=authorized_for_same_account):
+            response = self.post_resource({**self.payload, "sourceSubject": "active-subject"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["duplicate"])
+        self.assertEqual(ClinicalResource.objects.count(), 1)
+        self.assertEqual(ClinicalResource.objects.get().source_user_subject, "mobile-service")
+
+    def test_historical_subject_cannot_change_existing_resource(self):
+        self.assertEqual(self.post_resource().status_code, 201)
+        user = type("RotatedUser", (), {"is_authenticated": True, "has_perm": lambda _self, permission: False})()
+        self.client.force_authenticate(user=user, token={"sub": "active-subject", "azp": "essaid-mobile", "scope": "fhir:write"})
+
+        def authorized_for_same_account(request):
+            request.essaid_trusted_subjects={"mobile-service", "active-subject"}
+            return [{"hospital": "HOSPITAL-1", "patientId": "p-123"}]
+
+        changed = {**self.payload, "sourceSubject": "active-subject", "resource": {**self.payload["resource"], "status": "in-progress"}}
+        with patch("central_clinical.views.authorized_links", side_effect=authorized_for_same_account):
+            response = self.post_resource(changed)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(ClinicalResource.objects.count(), 1)
+
+    def test_trusted_identity_rotation_can_ingest_a_new_source_revision(self):
+        self.assertEqual(self.post_resource().status_code, 201)
+        user = type("RotatedUser", (), {"is_authenticated": True, "has_perm": lambda _self, permission: False})()
+        self.client.force_authenticate(user=user, token={"sub": "active-subject", "azp": "essaid-mobile", "scope": "fhir:write"})
+
+        def authorized_for_same_account(request):
+            request.essaid_trusted_subjects={"mobile-service", "active-subject"}
+            return [{"hospital": "HOSPITAL-1", "patientId": "p-123"}]
+
+        revised = {
+            **self.payload,
+            "sourceSubject": "active-subject",
+            "sourceVersionId": "2",
+            "resource": {**self.payload["resource"], "status": "in-progress"},
+        }
+        with patch("central_clinical.views.authorized_links", side_effect=authorized_for_same_account):
+            response = self.post_resource(revised, key="active-subject:enc-45:v2")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(ClinicalResource.objects.count(), 2)
+        head = ClinicalResourceHead.objects.get(source_hospital="HOSPITAL-1", source_record_id="enc-45")
+        self.assertEqual(head.record.source_user_subject, "active-subject")
+        self.assertEqual(head.record.source_version_id, "2")
+        self.assertEqual(ClinicalAuditEvent.objects.filter(result="REBOUND_REVISION").count(), 1)
 
     def test_same_key_cannot_cross_patient_or_source(self):
         self.assertEqual(self.post_resource().status_code, 201)
@@ -185,6 +265,20 @@ class ClinicalResourceReadTests(TestCase):
             source_record_id="private-1", record=other)
         user = type("DelegatedUser", (), {"is_authenticated": True, "has_perm": lambda _self, permission: False})()
         self.client.force_authenticate(user=user, token={"sub": "patient-subject", "azp": "essaid-mobile", "scope": "clinical:read"})
+        response = self.client.get("/api/central/fhir/me/?hospital=HOSPITAL-2")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["source_user_subject"], "patient-subject")
+
+    def test_my_resources_includes_verified_historical_subject_only_for_linked_hospital(self):
+        access_patch = patch("central_clinical.access.authorized_links", side_effect=lambda request: (
+            setattr(request,"essaid_trusted_subjects",{"patient-subject","active-subject"}) or
+            [{"hospital":"HOSPITAL-2","patientId":"pt-2"}]
+        ))
+        access_patch.start()
+        self.addCleanup(access_patch.stop)
+        user = type("DelegatedUser", (), {"is_authenticated": True, "has_perm": lambda _self, permission: False})()
+        self.client.force_authenticate(user=user, token={"sub":"active-subject","azp":"essaid-mobile","scope":"clinical:read"})
         response = self.client.get("/api/central/fhir/me/?hospital=HOSPITAL-2")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["count"], 1)

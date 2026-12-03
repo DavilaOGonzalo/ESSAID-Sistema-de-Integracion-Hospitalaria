@@ -9,7 +9,7 @@ CREATE TABLE registro_paciente (
   nro_dni VARCHAR(20) NOT NULL UNIQUE,
   fecha_nac DATE NULL,
   grupo_sanguineo VARCHAR(180) NULL,
-  SUBJECT_ID VARCHAR(120) NOT NULL UNIQUE
+  subject_id VARCHAR(120) NOT NULL UNIQUE
 );
 
 CREATE TABLE historial_paciente (

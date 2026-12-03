@@ -9,31 +9,106 @@ export const HOSPITAL_NAMES = Object.freeze({
 })
 export class ApiError extends Error { constructor(estado, mensaje, campos = {}) { super(mensaje); this.estado = estado; this.campos = campos } }
 let expired = () => {}
+let refreshInFlight = null
 export const configurarSesionExpirada = fn => { expired = fn }
-export const guardarToken = (token, refresh) => { localStorage.setItem(KEY, token); if (refresh) localStorage.setItem(REFRESH, refresh) }
+export const guardarToken = (token, refresh) => {
+  localStorage.setItem(KEY, token)
+  if (refresh) localStorage.setItem(REFRESH, refresh)
+  else localStorage.removeItem(REFRESH)
+}
 export const leerToken = () => localStorage.getItem(KEY)
 export const borrarToken = () => { localStorage.removeItem(KEY); localStorage.removeItem(REFRESH) }
 
-async function http(method, path, body) {
-  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000)
+export async function restaurarSesion() {
+  const token = leerToken()
+  if (!token) return false
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    if (!Number.isFinite(payload.exp)) return false
+    if (payload.exp > Date.now() / 1000 + 30) return true
+    if (!localStorage.getItem(REFRESH)) return false
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 12000)
+    try { return await renovarSesion(controller.signal) }
+    finally { clearTimeout(timeout) }
+  } catch {
+    // Keep the current UI during transient network failures; protected requests
+    // will retry refresh and report an expired session if the token is rejected.
+    return Boolean(localStorage.getItem(REFRESH))
+  }
+}
+
+function puedeRenovar(path) {
+  // Login, registration, and the refresh endpoint are public/token-issuing
+  // requests. Protected identity endpoints still need the normal refresh flow.
+  return !['/api/auth/token/', '/api/auth/token/refresh/', '/api/auth/register/'].includes(path)
+}
+
+async function renovarSesion(signal) {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const rotate = async () => {
+        // Read after acquiring the cross-tab lock, since another tab may have
+        // already rotated the refresh token while this request was waiting.
+        const refresh = localStorage.getItem(REFRESH)
+        if (!refresh) return false
+        const rotated = await fetch(BASE + '/api/auth/token/refresh/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh }),
+          signal,
+        })
+        if (!rotated.ok) return false
+        const fresh = await rotated.json()
+        if (!fresh.access) return false
+        guardarToken(fresh.access, fresh.refresh || refresh)
+        return true
+      }
+      const locks = globalThis.navigator?.locks
+      return locks ? locks.request('essaid-token-refresh', rotate) : rotate()
+    })().finally(() => { refreshInFlight = null })
+  }
+  return refreshInFlight
+}
+
+async function http(method, path, body, timeoutMs = 12000) {
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs)
   let response
   const send = () => fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', ...(leerToken() ? { Authorization: `Bearer ${leerToken()}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal })
   try {
-    response = await send()
-    if (response.status === 401 && localStorage.getItem(REFRESH) && !path.startsWith('/api/auth/')) {
-      const rotated = await fetch(BASE + '/api/auth/token/refresh/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh: localStorage.getItem(REFRESH) }), signal: controller.signal })
-      if (rotated.ok) { const fresh = await rotated.json(); guardarToken(fresh.access, fresh.refresh); response = await send() }
+    try {
+      response = await send()
+    } catch {
+      throw new ApiError(0, 'No se pudo conectar con el servicio. Comprueba tu conexión e inténtalo de nuevo.')
     }
-  }
-  catch { throw new ApiError(0, 'No se pudo conectar con Django en el puerto 8001.') }
-  finally { clearTimeout(timer) }
+
+    if (response.status === 401 && leerToken() && puedeRenovar(path)) {
+      let renewed = false
+      if (localStorage.getItem(REFRESH)) {
+        try { renewed = await renovarSesion(controller.signal) } catch { renewed = false }
+      }
+      if (renewed) {
+        try { response = await send() }
+        catch { throw new ApiError(0, 'No se pudo conectar con el servicio. Comprueba tu conexión e inténtalo de nuevo.') }
+      }
+      if (response.status === 401) {
+        expired()
+        throw new ApiError(401, 'Tu sesión venció. Inicia sesión de nuevo.')
+      }
+    }
+  } finally { clearTimeout(timer) }
   let data
   try { const text = await response.text(); data = text ? JSON.parse(text) : null }
   catch { throw new ApiError(502, 'La API devolvió una respuesta inválida.') }
   if (!response.ok) {
     if (response.status === 401 && leerToken()) expired()
     const detail = data?.detail || data?.message || data?.errorCode
-    throw new ApiError(response.status, typeof detail === 'string' ? detail : 'La operación fue rechazada.', data || {})
+    const fallback = response.status === 403
+      ? 'Tu cuenta no tiene permiso para realizar esta consulta.'
+      : response.status >= 500
+        ? 'El servicio no respondió correctamente. Inténtalo de nuevo.'
+        : `La operación fue rechazada (HTTP ${response.status}).`
+    throw new ApiError(response.status, typeof detail === 'string' ? detail : fallback, data || {})
   }
   return data
 }
@@ -118,7 +193,7 @@ async function request(method, path, body) {
     }).filter(([, value]) => value !== undefined && value !== '')))
     return request('GET', '/api/perfil')
   }
-  if (path === '/api/expedientes' && method === 'GET') return http('GET', '/api/paciente/expediente-hospitales/')
+  if (path === '/api/expedientes' && method === 'GET') return http('GET', '/api/paciente/expediente-hospitales/', undefined, 90000)
   // Keep the legacy web contract and the backend endpoint aliases on the same
   // authenticated implementation. Older cached clients may send either path
   // with or without a trailing slash.

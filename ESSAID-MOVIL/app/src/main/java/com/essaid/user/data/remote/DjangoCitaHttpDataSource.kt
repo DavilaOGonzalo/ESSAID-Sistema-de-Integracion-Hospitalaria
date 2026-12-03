@@ -138,15 +138,32 @@ class DjangoCitaHttpDataSource(private val baseUrl: String) : CitaDataSource {
             val response = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
                 val error=runCatching{JSONObject(response)}.getOrNull()
-                val explanation=when(error?.optString("errorCode")){
+                val errorCode = error?.optString("errorCode").orEmpty()
+                val sourceHospital = error?.optString("sourceHospital").orEmpty()
+                val hospitalName = when (sourceHospital) {
+                    "HOSPITAL-1" -> "Loayza"
+                    "HOSPITAL-2" -> "Cayetano Heredia"
+                    "HOSPITAL-3" -> "Dos de Mayo"
+                    else -> "hospital"
+                }
+                val explanation=when(errorCode){
                     "PATIENT_NOT_REGISTERED"->"Tu cuenta no tiene una ficha vinculada en este hospital. Solicita al hospital registrar o vincular tu identidad antes de reservar."
                     "SCHEDULE_NOT_FOUND"->"El horario ya no existe. Actualiza y selecciona otro."
-                    else->when(status){
+                    "KEYCLOAK_EXCHANGE_REJECTED" -> "No se autorizó la consulta de agenda en $hospitalName (KEYCLOAK_EXCHANGE_REJECTED)."
+                    "KEYCLOAK_TIMEOUT", "KEYCLOAK_UNAVAILABLE" -> "El servicio de identidad no respondió al consultar la agenda ($errorCode)."
+                    "UPSTREAM_TIMEOUT", "UPSTREAM_UNAVAILABLE" -> "$hospitalName no respondió al consultar su agenda ($errorCode)."
+                    "UPSTREAM_HTTP_ERROR" -> "$hospitalName rechazó la consulta de agenda (UPSTREAM_HTTP_ERROR)."
+                    "UPSTREAM_CONTRACT_INVALID" -> "La respuesta de agenda de $hospitalName no tiene el formato esperado (UPSTREAM_CONTRACT_INVALID)."
+                    "KEYCLOAK_SCOPE_MISSING", "KEYCLOAK_INVALID_DELEGATED_TOKEN", "KEYCLOAK_INVALID_RESPONSE" -> "La autorización para consultar $hospitalName no está completa ($errorCode)."
+                    "HOSPITAL_URL_NOT_CONFIGURED" -> "Falta configurar el servicio de agenda de $hospitalName."
+                    "INVALID_AVAILABILITY_REQUEST", "INVALID_DATE_RANGE" -> "La consulta de agenda contiene fechas o parámetros inválidos ($errorCode)."
+                    in listOf("", "null") -> when(status){
                         404->"El hospital no encontró la ficha, horario o cita solicitada. Comprueba tu vinculación y actualiza la disponibilidad."
                         409->error?.optString("detail")?.takeIf{it.isNotBlank()}?:"El horario cambió o ya está ocupado. Actualiza la disponibilidad."
                         403->"El hospital no autorizó la operación. Revisa tu vinculación y la autorización médica si el servicio la requiere."
                         else->"No se pudo completar la operación (HTTP $status)."
                     }
+                    else -> "No se pudo consultar la agenda ($errorCode)."
                 }
                 throw IOException(explanation)
             }

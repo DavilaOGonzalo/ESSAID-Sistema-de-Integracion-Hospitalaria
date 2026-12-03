@@ -77,6 +77,125 @@ class RevokeOwnHospitalLink(APIView):
         return Response(link_data(link))
 
 
+class AdminPatientHospitalLinks(AdminIdentityMe):
+    """Global administrators verify a patient's identity before creating hospital access."""
+
+    def get(self, request):
+        links = PatientHospitalLink.objects.select_related('patient__usuario').filter(
+            status='REQUESTED', consent_at__isnull=False, revoked_at__isnull=True
+        ).order_by('consent_at', 'pk')
+        return Response({'requests': [{
+            'id': link.pk,
+            'hospital': link.hospital,
+            'requestedAt': link.consent_at,
+            'name': f'{link.patient.usuario.nombre} {link.patient.usuario.apellido}'.strip(),
+            'document': link.patient.usuario.dni,
+            'documentType': link.patient.usuario.tipo_documento,
+            'birthDate': link.patient.fecha_nacimiento,
+            'email': link.patient.usuario.correo,
+            'phone': link.patient.usuario.telefono,
+        } for link in links]})
+
+    def post(self, request, link_id=None):
+        class VerificationInput(serializers.Serializer):
+            verification_reference = serializers.CharField(min_length=3, max_length=160, trim_whitespace=True)
+
+        if link_id is None:
+            return Response({'error': 'Indica la solicitud que se va a verificar.'}, status=400)
+        serializer = VerificationInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        from .federation_bridge import federated_token
+        from .sync_queue import enqueue
+        from .hospital_integration import KeycloakTokenBroker, HOSPITALS, _json_request, IntegrationError
+        from django.conf import settings
+        import hashlib
+        import unicodedata
+
+        with transaction.atomic():
+            link = PatientHospitalLink.objects.select_for_update().select_related(
+                'patient__usuario__cuenta'
+            ).filter(pk=link_id, status='REQUESTED', consent_at__isnull=False,
+                      revoked_at__isnull=True).first()
+            if not link:
+                return Response({'error': 'La solicitud ya fue atendida o no existe.'}, status=409)
+            profile = link.patient.usuario
+            patient_account = profile.cuenta
+            if not patient_account or not patient_account.is_active or not profile.dni:
+                return Response({'error': 'La cuenta o el documento del paciente no están disponibles.'}, status=409)
+            config = next((item for item in HOSPITALS if item[0] == link.hospital), None)
+            if not config:
+                return Response({'error': 'El hospital de la solicitud no está configurado.'}, status=409)
+            try:
+                _, patient_claims = federated_token(patient_account)
+                admin_token, admin_claims = federated_token(request.user)
+                broker = KeycloakTokenBroker()
+                admin_hospital_token = broker.exchange(
+                    admin_token, admin_claims['sub'], config[2], ['patient:read']
+                )
+                hospital_url = getattr(settings, config[1]).rstrip('/')
+                existing_patients = _json_request(f'{hospital_url}/api/admin/pacientes', admin_hospital_token, timeout=5)
+                if not isinstance(existing_patients, list):
+                    raise IntegrationError('UPSTREAM_CONTRACT_INVALID')
+                def normalized(value):
+                    value = unicodedata.normalize('NFKD', str(value or '').casefold())
+                    return ' '.join(''.join(ch for ch in value if not unicodedata.combining(ch)).split())
+
+                matches = [row for row in existing_patients if isinstance(row, dict)
+                           and str(row.get('document', '')).strip().casefold() == profile.dni.strip().casefold()]
+                patient_subject = patient_claims['sub']
+                if len(matches) > 1:
+                    return Response({'error': 'El hospital tiene registros duplicados para ese documento; requiere revisión manual.'}, status=409)
+                if matches:
+                    row = matches[0]
+                    same_demographics = (
+                        normalized(row.get('firstName')) == normalized(profile.nombre)
+                        and normalized(row.get('lastName')) == normalized(profile.apellido)
+                        and (not row.get('birthDate') or str(row.get('birthDate')) == str(link.patient.fecha_nacimiento))
+                    )
+                    if not same_demographics:
+                        return Response({'error': 'Los datos no coinciden con la ficha del hospital; no se vinculó.'}, status=409)
+                    if str(row.get('subjectId', '')) != patient_subject:
+                        return Response({'error': 'El documento ya pertenece a otra identidad del hospital; requiere conciliación manual.'}, status=409)
+                    hospital_patient_id = str(row.get('recordId', ''))
+                    if not hospital_patient_id:
+                        raise IntegrationError('UPSTREAM_CONTRACT_INVALID')
+                else:
+                    payload = {
+                        'firstName': profile.nombre,
+                        'lastName': profile.apellido,
+                        'document': profile.dni,
+                        'birthDate': link.patient.fecha_nacimiento.isoformat() if link.patient.fecha_nacimiento else None,
+                        'contact': profile.telefono,
+                        'subjectId': patient_subject,
+                    }
+                    created = _json_request(f'{hospital_url}/api/admin/pacientes', admin_hospital_token,
+                                            method='POST', body=payload, timeout=5)
+                    hospital_patient_id = str(created.get('recordId', '')) if isinstance(created, dict) else ''
+                    if not hospital_patient_id:
+                        raise IntegrationError('UPSTREAM_CONTRACT_INVALID')
+            except IntegrationError as error:
+                return Response({'error': 'No se pudo verificar o provisionar la ficha en el hospital; la solicitud sigue pendiente.',
+                                 'errorCode': error.code}, status=503)
+            except Exception:
+                return Response({'error': 'No se pudo completar la verificación; la solicitud sigue pendiente.'}, status=503)
+
+            link.status = 'VERIFIED'
+            link.hospital_patient_id = hospital_patient_id
+            link.federated_subject = patient_subject
+            link.document_sha256 = hashlib.sha256(profile.dni.strip().casefold().encode()).hexdigest()
+            link.verification_reference = f"admin:{request.user.pk}:{serializer.validated_data['verification_reference']}"
+            link.verified_at = timezone.now()
+            link.revoked_at = None
+            link.save(update_fields=('status', 'hospital_patient_id', 'federated_subject', 'document_sha256',
+                                     'verification_reference', 'verified_at', 'revoked_at'))
+
+        enqueue(link.hospital, subject=link.federated_subject)
+        return Response({'id': link.pk, 'hospital': link.hospital, 'status': link.status,
+                         'hospitalPatientId': link.hospital_patient_id,
+                         'message': 'Vínculo verificado y ficha hospitalaria disponible.'})
+
+
 class BindFederatedIdentity(AdminIdentityMe):
     def post(self, request):
         from django.contrib.auth import get_user_model

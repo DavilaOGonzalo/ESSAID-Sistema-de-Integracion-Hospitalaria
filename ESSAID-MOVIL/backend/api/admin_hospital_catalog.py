@@ -14,7 +14,8 @@ class AdminHospitalCatalog(AdminIdentityMe):
         'medicos':('/api/admin/catalogo/medicos','/api/admin/catalogo/medicos'),
         'consultorios':('/api/sedes','/api/admin/catalogo/consultorios'),
         'asignaciones':('/api/medicos','/api/admin/catalogo/asignaciones'),
-        'horarios':('/api/admin/horarios','/api/admin/horarios')}
+        'horarios':('/api/admin/horarios','/api/admin/horarios'),
+        'horarios-generar':('/api/admin/horarios/generar-30-dias','/api/admin/horarios/generar-30-dias')}
 
     def forward(self,request,hospital,resource,record_id=None):
         config=next((x for x in HOSPITALS if x[0]==hospital),None)

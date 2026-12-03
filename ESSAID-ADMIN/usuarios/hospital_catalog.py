@@ -8,9 +8,9 @@ from .identity_gateway import identity_call
 def catalog(request,hospital,resource,record_id=None):
     if not request.user.is_authenticated:return JsonResponse({'error':'Inicia sesión.'},status=401)
     if not request.user.is_superuser:return JsonResponse({'error':'Permiso administrativo requerido.'},status=403)
-    if hospital not in ('HOSPITAL-1','HOSPITAL-2','HOSPITAL-3') or resource not in ('servicios','sedes','medicos','consultorios','asignaciones','horarios'):
+    if hospital not in ('HOSPITAL-1','HOSPITAL-2','HOSPITAL-3') or resource not in ('servicios','sedes','medicos','consultorios','asignaciones','horarios','horarios-generar'):
         return JsonResponse({'error':'Catálogo inexistente.'},status=404)
-    allowed = request.method == 'GET' or (resource == 'medicos' and request.method in ('POST', 'PUT')) or (resource == 'asignaciones' and request.method == 'POST')
+    allowed = request.method == 'GET' or (resource == 'medicos' and request.method in ('POST', 'PUT')) or (resource in ('asignaciones','horarios-generar') and request.method == 'POST')
     if not allowed or (request.method == 'PUT' and (resource != 'medicos' or record_id is None)) or (request.method == 'POST' and record_id is not None):
         return JsonResponse({'error':'Operación no permitida para este catálogo.'},status=405)
     payload=None
@@ -40,6 +40,7 @@ class HospitalOwnershipMiddleware:
         path=request.path
         catalog_write = path.startswith('/api/admin/hospital-catalog/') and (
             (request.method == 'POST' and path.endswith(('/medicos/', '/asignaciones/'))) or
+            (request.method == 'POST' and path.endswith('/horarios-generar/')) or
             (request.method == 'PUT' and '/medicos/' in path)
         )
         if request.method not in ('GET','HEAD','OPTIONS') and not catalog_write and path.startswith(('/api/admin/hospitales/','/api/admin/hospital-catalog/','/api/admin/catalogos-sincronizados/','/api/admin/servicios/','/api/admin/horarios/','/api/admin/citas/')):

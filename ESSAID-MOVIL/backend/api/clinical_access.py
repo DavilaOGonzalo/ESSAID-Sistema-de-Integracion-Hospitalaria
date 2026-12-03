@@ -45,4 +45,9 @@ class ClinicalAccessCheck(APIView):
             digest=hashlib.sha256((link.patient.usuario.dni or '').encode()).hexdigest()
             if digest==link.document_sha256:
                 active.append({'hospital':link.hospital,'patientId':link.hospital_patient_id})
-        return Response({'subject':request.auth['sub'],'links':active})
+        trusted_subjects=list(FederatedIdentityBinding.objects.filter(
+            account=request.user,
+        ).values_list('subject',flat=True).distinct())
+        if request.auth['sub'] not in trusted_subjects:
+            trusted_subjects.append(request.auth['sub'])
+        return Response({'subject':request.auth['sub'],'links':active,'trustedSubjects':trusted_subjects})

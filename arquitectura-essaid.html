@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f8fb">
+<title>Arquitectura de ESSAID</title>
+<style>
+:root{--ink:#202735;--muted:#667085;--paper:#f7f8fb;--blue:#0874d1;--blue2:#5595ed;--green:#159447;--orange:#d94b19;--gray:#9298a3;--border:#d7dce5}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}.page{max-width:1500px;margin:auto;padding:30px 32px 36px}.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:18px}.eyebrow{color:#647084;text-transform:uppercase;letter-spacing:.15em;font-size:11px;font-weight:750}.heading h1{margin:6px 0 6px;font-size:clamp(30px,4vw,48px);font-weight:450;letter-spacing:-.04em}.heading p{margin:0;color:var(--muted);max-width:760px}.legend{display:flex;flex-direction:column;gap:8px;padding-top:8px;white-space:nowrap;color:#545b68;font-size:12px}.legend span{display:flex;align-items:center;gap:10px}.line{display:inline-block;width:48px;height:0;border-top:2px solid #414751;position:relative}.line:after{content:"";position:absolute;right:-1px;top:-5px;border-width:4px 0 4px 7px;border-style:solid;border-color:transparent transparent transparent #414751}.line.dashed{border-top:2px dashed #a5aab2}.line.dashed:after{border-left-color:#a5aab2}.diagram-frame{border:1px solid #e0e4eb;background:#fff;border-radius:20px;padding:12px;box-shadow:0 12px 32px #1d273510;overflow:auto}.diagram{display:block;width:100%;height:auto;min-width:980px}.zone{fill:#fff;stroke-width:2;stroke-dasharray:7 5}.zone-title{font-size:18px;font-weight:700}.zone-note{font-size:11px;fill:#667085}.client-zone{stroke:#3488eb}.client-title{fill:#0874d1}.cloud-zone{stroke:#53b97b}.cloud-title{fill:#168743}.data-zone{stroke:#a9adb5}.data-title{fill:#6a707b}.node rect{stroke:#fff;stroke-width:1.5;rx:10}.node text{fill:#fff;text-anchor:middle;font-weight:650}.node .small{font-size:12px;font-weight:450;opacity:.94}.node .name{font-size:14px}.blue rect{fill:#0878d4}.blue.light rect{fill:#5a94e9}.green rect{fill:#159447}.orange rect{fill:#d94b19}.gray rect{fill:#7c838e}.db rect{fill:#f1f3f6;stroke:#ced3dc}.db text{fill:#343b47}.db .small{fill:#667085}.arrow-run{fill:none;stroke:#424954;stroke-width:2.2;marker-end:url(#arrow)}.arrow-build{fill:none;stroke:#a5aab2;stroke-width:2;stroke-dasharray:8 6;marker-end:url(#arrowMuted)}.link-label{font-size:11px;fill:#646c79;font-weight:600}.chip{font-size:10px;font-weight:700}.caption{font-size:11px;fill:#4c5564}.note-row{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-top:18px}.explain,.status{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px}.explain h2,.status h2{margin:0 0 6px;font-size:15px}.explain p,.status p{margin:0;color:#596273;font-size:13px}.status{border-left:4px solid #e3a72e}.status strong{color:#9a6411}.footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:16px;color:#747c8b;font-size:11px}.toolbar{display:flex;gap:8px;align-items:center}.btn{background:#fff;border:1px solid #ccd2dc;border-radius:9px;padding:8px 12px;color:#293243;cursor:pointer}.btn:hover{border-color:#548fe1;background:#f6faff}.zoom{display:none}.tooltip{position:fixed;z-index:10;max-width:300px;background:#1d2532;color:white;padding:10px 12px;border-radius:10px;font-size:12px;box-shadow:0 8px 24px #0003;pointer-events:none;display:none}.node-click{cursor:pointer}.node-click:hover rect{filter:brightness(1.08);stroke:#263347}.db.node-click:hover rect{fill:#e6f2ff;stroke:#5793da}.explain b{color:#293243}@media(max-width:760px){.page{padding:20px 14px}.heading{display:block}.legend{flex-direction:row;flex-wrap:wrap;margin-top:14px}.note-row{grid-template-columns:1fr}.toolbar{margin-top:14px}.diagram-frame{padding:6px;border-radius:12px}}@media print{body{background:white}.page{max-width:none;padding:12px}.toolbar{display:none}.diagram-frame{box-shadow:none;border:0;padding:0}.diagram{min-width:0}.note-row{break-inside:avoid}.heading h1{font-size:32px}}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="heading">
+    <div><div class="eyebrow">ESSAID</div><h1>Arquitectura del sistema</h1></div>
+    <div class="toolbar"><div class="legend"><span><i class="line"></i>Conexión</span></div><button class="btn" onclick="window.print()">Guardar PDF</button></div>
+  </header>
+  <div class="diagram-frame">
+  <svg class="diagram" viewBox="0 0 1440 810" role="img" aria-labelledby="title desc">
+    <title id="title">Diagrama de arquitectura completa de ESSAID</title><desc id="desc">Tres clientes acceden a aplicaciones web alojadas en Vercel o a la app Android. Las solicitudes llegan mediante HTTPS a Caddy en Oracle, que enruta hacia Django, Keycloak y las APIs hospitalarias Spring Boot. Los servicios se conectan a bases Supabase independientes y a PostgreSQL de Keycloak.</desc>
+    <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#424954"/></marker><marker id="arrowMuted" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#a5aab2"/></marker></defs>
+    <!-- Zones -->
+    <rect class="zone client-zone" x="24" y="68" width="302" height="518" rx="14"/><text class="zone-title client-title" x="44" y="98">Aplicaciones</text>
+    <rect class="zone cloud-zone" x="356" y="68" width="1060" height="518" rx="14"/><text class="zone-title cloud-title" x="378" y="98">Oracle Cloud</text>
+    <rect class="zone data-zone" x="24" y="632" width="1392" height="154" rx="14"/><text class="zone-title data-title" x="44" y="662">Bases de datos</text>
+
+    <!-- Dependencies behind nodes -->
+    <!-- client runtime -->
+    <path class="arrow-run" d="M326 218 C350 218 356 174 386 174"/><text class="link-label" x="332" y="190">HTTPS /admin</text>
+    <path class="arrow-run" d="M326 340 C352 340 356 317 386 317"/><text class="link-label" x="330" y="327">HTTPS /mobile</text>
+    <path class="arrow-run" d="M326 465 C355 465 356 317 386 317"/><text class="link-label" x="329" y="445">HTTPS /mobile</text>
+    <path class="arrow-run" d="M300 468 H342 V128 H1042 Q1060 128 1060 138"/><text class="link-label" x="958" y="124">OIDC</text>
+    <!-- gateway routing -->
+    <path class="arrow-run" d="M526 174 H570"/><text class="link-label" x="531" y="164">/admin</text>
+    <path class="arrow-run" d="M526 177 C550 180 540 295 570 317"/><text class="link-label" x="536" y="254">/mobile</text>
+    <path class="arrow-run" d="M526 171 C560 144 1005 135 1060 171"/><text class="link-label" x="779" y="142">/auth</text>
+    <path class="arrow-run" d="M668 352 C668 381 515 386 515 420"/><text class="link-label" x="550" y="391">/central</text>
+    <path class="arrow-run" d="M760 317 C810 317 820 426 845 426"/><text class="link-label" x="790" y="350">REST hospitalario</text>
+    <path class="arrow-run" d="M760 317 C820 317 970 426 1035 426"/>
+    <path class="arrow-run" d="M760 317 C880 317 1104 405 1225 426"/>
+    <path class="arrow-run" d="M1060 214 C1055 267 760 247 760 280"/><text class="link-label" x="954" y="250">JWT / OIDC</text>
+    <path class="arrow-run" d="M1060 214 C1102 287 980 364 980 420"/><text class="link-label" x="1084" y="316">validación de tokens</text>
+    <!-- data links -->
+    <path class="arrow-run" d="M668 214 C668 520 164 520 164 706"/>
+    <path class="arrow-run" d="M668 352 C668 572 164 570 164 706"/>
+    <path class="arrow-run" d="M760 352 C780 560 164 576 164 706"/>
+    <path class="arrow-run" d="M945 486 C945 584 444 580 444 706"/>
+    <path class="arrow-run" d="M1135 486 C1135 598 724 590 724 706"/>
+    <path class="arrow-run" d="M1325 486 C1325 604 1004 600 1004 706"/>
+    <path class="arrow-run" d="M1150 214 C1155 560 1284 580 1284 706"/>
+
+    <!-- client nodes -->
+    <g class="node blue node-click" data-info="Sitio administrativo React/Vite publicado en Vercel como essaid-admin.vercel.app. La ruta /api se reenvía al Django admin; la API CSRF ya respondió JSON a través del dominio Vercel."><rect x="50" y="145" width="250" height="72"/><text class="name" x="175" y="174">Panel administrativo</text><text class="small" x="175" y="197">React + Vite · Vercel · publicado</text></g>
+    <g class="node blue light node-click" data-info="Portal web de pacientes y personal sanitario publicado en Vercel como essaid-portal.vercel.app. La ruta /api se reenvía al backend móvil de ESSAID."><rect x="50" y="265" width="250" height="74"/><text class="name" x="175" y="295">Portal paciente / personal</text><text class="small" x="175" y="318">React + Vite · Vercel · publicado</text></g>
+    <g class="node blue node-click" data-info="Aplicación Android nativa hecha con Kotlin y Jetpack Compose. La app usa OpenID Connect con Keycloak y llama al backend móvil; no conecta directamente con las bases ni las APIs hospitalarias."><rect x="50" y="421" width="250" height="75"/><text class="name" x="175" y="451">Aplicación Android</text><text class="small" x="175" y="474">Kotlin + Compose · OIDC</text></g>
+    <g class="node gray node-click" data-info="Vercel aloja las aplicaciones web. El backend y las bases de datos están en Oracle y Supabase."><rect x="74" y="522" width="202" height="42"/><text class="name" x="175" y="548">Web · Vercel</text></g>
+
+    <!-- Oracle nodes -->
+    <g class="node green node-click" data-info="Caddy recibe HTTPS y enruta solicitudes a las APIs y a Keycloak."><rect x="386" y="138" width="140" height="76"/><text class="name" x="456" y="169">Caddy</text><text class="small" x="456" y="192">proxy HTTPS</text></g>
+    <g class="node orange node-click" data-info="Django administra cuentas, hospitales, catálogos y operaciones centrales. Usa la base ESSAID Central y valida la sesión con cookies y CSRF."><rect x="570" y="138" width="196" height="76"/><text class="name" x="668" y="169">API Admin · Django</text><text class="small" x="668" y="192">gestión y operaciones · :8004</text></g>
+    <g class="node green node-click" data-info="Keycloak 26.8.2 es el servidor OpenID Connect del realm essaid. Emite y valida identidad/tokens para las aplicaciones y los servicios."><rect x="1060" y="138" width="180" height="76"/><text class="name" x="1150" y="169">Keycloak · OIDC</text><text class="small" x="1150" y="192">realm essaid · :8080</text></g>
+    <g class="node orange node-click" data-info="Backend Django que conecta la web y Android con los hospitales y la central."><rect x="570" y="280" width="190" height="72"/><text class="name" x="665" y="310">API móvil · Django</text><text class="small" x="665" y="332">usuarios y hospitales</text></g>
+    <g class="node orange node-click" data-info="Servicio Django central para datos clínicos FHIR."><rect x="420" y="420" width="190" height="66"/><text class="name" x="515" y="447">API central · Django</text><text class="small" x="515" y="469">datos clínicos FHIR</text></g>
+    <g class="node orange node-click" data-info="Proceso de fondo Django (run_sync_worker) para tareas de sincronización. Comparte los servicios de identidad y las conexiones de la integración móvil."><rect x="650" y="420" width="190" height="66"/><text class="name" x="745" y="447">Sync Worker</text><text class="small" x="745" y="469">tareas de sincronización</text></g>
+    <text class="zone-note" x="857" y="385">APIs hospitalarias · Spring Boot</text>
+    <g class="node orange node-click" data-info="API Spring Boot del Hospital Nacional Arzobispo Loayza, puerto interno 8081. Su base de datos es exclusiva del hospital."><rect x="845" y="420" width="175" height="66"/><text class="name" x="932" y="447">Hospital Loayza</text><text class="small" x="932" y="469">Spring Boot · :8081</text></g>
+    <g class="node orange node-click" data-info="API Spring Boot del Hospital Nacional Cayetano Heredia, puerto interno 8082. Su base de datos es exclusiva del hospital."><rect x="1035" y="420" width="175" height="66"/><text class="name" x="1122" y="447">Cayetano Heredia</text><text class="small" x="1122" y="469">Spring Boot · :8082</text></g>
+    <g class="node orange node-click" data-info="API Spring Boot del Hospital Nacional Dos de Mayo, puerto interno 8083. Su base de datos es exclusiva del hospital."><rect x="1225" y="420" width="165" height="66"/><text class="name" x="1307" y="447">Dos de Mayo</text><text class="small" x="1307" y="469">Spring Boot · :8083</text></g>
+    <g class="node gray node-click" data-info="Contenedor PostgreSQL 16 con volumen Docker persistente. Solo guarda la base propia de Keycloak y permanece en la red interna de Compose."><rect x="1060" y="254" width="180" height="54"/><text class="name" x="1150" y="277">PostgreSQL Keycloak</text><text class="small" x="1150" y="296">red privada · volumen</text></g>
+    <path class="arrow-run" d="M1150 214 V254"/><path class="arrow-run" d="M840 453 H845"/><text class="link-label" x="779" y="510">La capa móvil coordina consultas y reservas</text>
+
+    <!-- database nodes -->
+    <g class="node db node-click" data-info="Proyecto Supabase Central. PostgreSQL remoto conectado mediante TLS. Lo consumen Django móvil, Django admin y Django central."><rect x="54" y="706" width="220" height="58"/><text class="name" x="164" y="731">ESSAID Central</text><text class="small" x="164" y="751">Supabase PostgreSQL · SSL</text></g>
+    <g class="node db node-click" data-info="Proyecto Supabase separado del Hospital Nacional Arzobispo Loayza. Solo su API hospitalaria accede a esta base."><rect x="334" y="706" width="220" height="58"/><text class="name" x="444" y="731">Hospital Loayza</text><text class="small" x="444" y="751">Supabase PostgreSQL · SSL</text></g>
+    <g class="node db node-click" data-info="Proyecto Supabase separado del Hospital Nacional Cayetano Heredia. Solo su API hospitalaria accede a esta base."><rect x="614" y="706" width="220" height="58"/><text class="name" x="724" y="731">Hospital Cayetano</text><text class="small" x="724" y="751">Supabase PostgreSQL · SSL</text></g>
+    <g class="node db node-click" data-info="Proyecto Supabase separado del Hospital Nacional Dos de Mayo. Solo su API hospitalaria accede a esta base."><rect x="894" y="706" width="220" height="58"/><text class="name" x="1004" y="731">Hospital Dos de Mayo</text><text class="small" x="1004" y="751">Supabase PostgreSQL · SSL</text></g>
+    <g class="node db node-click" data-info="PostgreSQL interno de Keycloak desplegado en Oracle con volumen persistente. No se confunde con Supabase Central ni con las bases hospitalarias."><rect x="1174" y="706" width="220" height="58"/><text class="name" x="1284" y="731">Keycloak DB</text><text class="small" x="1284" y="751">PostgreSQL Docker persistente</text></g>
+    <text class="caption" x="54" y="780">Conexión probada desde Oracle: las cuatro bases Supabase respondieron correctamente.</text>
+  </svg>
+  </div>
+  <section class="note-row"><article class="explain"><h2>Explicación</h2><p>Vercel y Android llegan a las APIs de Oracle; estas gestionan identidad, hospitales y datos clínicos.</p></article></section>
+  <footer class="footer"><span>ESSAID · Oracle, Vercel y Supabase</span><span>Haz clic en un bloque para ver detalles.</span></footer>
+</main>
+<div class="tooltip" id="tip"></div>
+<script>
+const tip=document.getElementById('tip');document.querySelectorAll('.node-click').forEach(n=>{n.addEventListener('pointerenter',e=>{tip.textContent=n.dataset.info;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-320)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-150)+'px'});n.addEventListener('pointermove',e=>{tip.style.left=Math.min(e.clientX+14,innerWidth-320)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-150)+'px'});n.addEventListener('pointerleave',()=>tip.style.display='none');n.addEventListener('click',()=>{tip.textContent=n.dataset.info;tip.style.display='block';tip.style.left='50%';tip.style.top='auto';tip.style.bottom='18px';tip.style.transform='translateX(-50%)';setTimeout(()=>{tip.style.display='none';tip.style.transform=''},5000)})});
+</script>
+</body>
+</html>

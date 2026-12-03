@@ -9,7 +9,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.throttling import AnonRateThrottle
 
-from usuarios.models import Paciente, Usuario, PatientDeclaration
+from usuarios.models import Paciente, Usuario, PatientDeclaration, PatientHospitalLink
+from .hospital_integration import HOSPITALS
 
 
 class DuplicateRegistration(APIException):
@@ -23,6 +24,8 @@ class RegistrationThrottle(AnonRateThrottle):
 
 
 class PatientRegistrationSerializer(serializers.Serializer):
+    hospital = serializers.ChoiceField(choices=tuple((code, code) for code, *_ in HOSPITALS))
+    hospital_consent = serializers.BooleanField()
     nombre = serializers.CharField(max_length=100, trim_whitespace=True)
     apellido = serializers.CharField(max_length=100, trim_whitespace=True)
     email = serializers.EmailField(max_length=150)
@@ -75,6 +78,8 @@ class PatientRegistrationSerializer(serializers.Serializer):
             raise serializers.ValidationError({"fecha_nacimiento": "La fecha de nacimiento no es válida."})
         if not attrs["terminos_aceptados"] or not attrs["tratamiento_datos_autorizado"]:
             raise serializers.ValidationError("Debes aceptar los términos y autorizar el tratamiento de datos.")
+        if not attrs["hospital_consent"]:
+            raise serializers.ValidationError({"hospital_consent": "Debes autorizar la solicitud de vínculo con el hospital elegido."})
         if attrs["tipo_documento"] == "DNI":
             verifier = attrs.get("caracter_verificador", "").strip()
             if not verifier or len(verifier) > 1:
@@ -138,6 +143,12 @@ class PatientRegistrationView(APIView):
                 PatientDeclaration.objects.create(patient=patient, blood_group=data['grupo_sanguineo'],
                     allergies=data['alergias_declaradas'], history=data['antecedentes_declarados'],
                     conditions=data['enfermedades_declaradas'], medications=data['medicamentos_declarados'])
+                PatientHospitalLink.objects.create(
+                    patient=patient,
+                    hospital=data["hospital"],
+                    status="REQUESTED",
+                    consent_at=now,
+                )
         except IntegrityError:
             return Response(
                 {"email": ["El correo o documento ya está registrado."]},
@@ -146,7 +157,8 @@ class PatientRegistrationView(APIView):
 
         return Response(
             {
-                "message": "La cuenta y el perfil de paciente se registraron correctamente.",
+                "message": "La cuenta se creó. La vinculación con el hospital elegido quedó pendiente de verificación de identidad.",
+                "hospitalLink": {"hospital": data["hospital"], "status": "REQUESTED"},
                 "user": {
                     "id": profile.pk,
                     "email": profile.correo,
